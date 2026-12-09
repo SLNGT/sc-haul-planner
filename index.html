@@ -79,6 +79,7 @@
   .pick{grid-template-columns:1fr auto auto;padding-left:12px;margin-bottom:6px}
   .hint{font-size:13px;color:var(--accent2);white-space:nowrap;padding-bottom:10px;min-width:60px;text-align:right}
   .droprow{grid-template-columns:1.4fr 1fr auto;margin-bottom:6px}
+  .droprow.multi{grid-template-columns:1.4fr 1fr .8fr auto}
   .combo{position:relative}
   .combo input{padding-right:30px;
     background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
@@ -95,7 +96,8 @@
     .g2{grid-template-columns:1fr}
     .head{grid-template-columns:1fr 1fr 1fr auto}.head .name{grid-column:1 / -1}
     .pick{padding-left:4px}.drop{padding-left:8px}
-    .droprow{grid-template-columns:1fr auto}.droprow > div:nth-child(2){grid-column:1;grid-row:2}
+    .droprow,.droprow.multi{grid-template-columns:1fr auto}.droprow > div:nth-child(2){grid-column:1;grid-row:2}
+    .droprow.multi > .dropscu{grid-column:1;grid-row:3}.droprow.multi > .x{grid-column:2;grid-row:1}
   }
   .muted{color:var(--muted)} .small{font-size:12px}
   .flex{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -373,7 +375,7 @@ const GRID_LAYOUTS = {
     note:'RAFT: 6 slots of 32 SCU (Ratjack cargo grid guide, patch 4.3.1).',
     grids:[{name:'Cargo frame', cols:2, rows:3}]},
   hullb: {slot:64, cell:8, barW:200, shape:'x', flatAccess:true, far:'', near:'', outsideIn:true,
-    note:'Hull B: 4 identical cargo panels in an X around the hull (upper and lower, angled to port and starboard), seen from behind the ship. Each panel has 2 rows of eight 8 SCU cells running along the ship: 128 SCU per panel, 32 SCU max box. The tractor beam sits at the back centre, so load outside in: the top row of the upper panels and the bottom row of the lower panels first, then the two inner rows, filling each row from its front end (the outer end of the bar in the drawing) towards the back, where the tractor beam is.',
+    note:'Hull B: 4 identical cargo panels in an X around the hull (upper and lower, angled to port and starboard), seen from behind the ship. Each panel has 2 rows of eight 8 SCU cells running along the ship: 128 SCU per panel, 32 SCU max box. The tractor beam sits at the back centre, so load outside in: the top row of the upper panels and the bottom row of the lower panels first, then the two inner rows, filling each row from its front end (the outer end of the bar in the drawing) towards the back, where the tractor beam is. Everything picked up at one stop goes on one side of the ship (the lighter side) when it fits.',
     zones:['upper','upper','lower','lower'],
     // Starboard panels are drawn mirrored: the back end (tractor beam) is always towards the middle of the drawing.
     grids:['Upper port','Upper starboard','Lower port','Lower starboard'].map(n => ({name:n, cols:1, rows:2, mirror:/starboard/i.test(n)}))},
@@ -384,7 +386,7 @@ const CARGO_COLORS = ['#4ea1ff','#f4b63f','#4cc784','#ef6b5f','#b48cff','#3fd0cf
 const KEY = 'pyro-haul-planner-v1';   // kept so data saved by earlier versions still loads
 const uid = () => Math.random().toString(36).slice(2,9);
 const newPickup = () => ({id:uid(), pickup:''});
-const newDrop = () => ({id:uid(), dropoff:'', material:'', pickups:[newPickup()]});
+const newDrop = () => ({id:uid(), dropoff:'', material:'', scu:'', pickups:[newPickup()]});
 const newContract = () => ({id:uid(), name:'', payout:'', scu:'', maxBox:'', drops:[newDrop()]});
 const newWs = () => ({contracts:[newContract()], start:'', customLocs:{}, done:{}, doneHash:''});
 function defaults(){
@@ -489,7 +491,7 @@ function migrate(){
       const total = c.drops.reduce((a,d) => a + d.pickups.reduce((b,p) => b + num(p.scu), 0), 0);
       c.scu = total ? String(total) : '';
     }
-    c.drops.forEach(d => { if(d.material === undefined) d.material = ''; d.pickups.forEach(p => delete p.scu); });
+    c.drops.forEach(d => { if(d.material === undefined) d.material = ''; if(d.scu === undefined) d.scu = ''; d.pickups.forEach(p => delete p.scu); });
   });
   delete S.trades; delete S.budget; delete S.mode;
   for(const k in W.customLocs) if(W.customLocs[k] && !placeById(W.customLocs[k])) W.customLocs[k] = '';
@@ -501,9 +503,17 @@ function legsOf(c){
   const legs = [];
   c.drops.forEach(d => d.pickups.forEach(p => { if(d.dropoff.trim() && p.pickup.trim()) legs.push({d, p}); }));
   legs.forEach(l => { l.got = gotList(l.p); if(l.got) l.scu = l.got.reduce((a,b) => a + b, 0); });
-  const est = legs.filter(l => !l.got), n = est.length;
-  const total = Math.max(0, Math.round(num(c.scu)) - legs.reduce((a,l) => a + (l.got ? l.scu : 0), 0));
-  est.forEach((l, i) => l.scu = Math.floor(total / n) + (i < total % n ? 1 : 0));
+  const split = (list, total) => {   // share what is left over the legs without entered boxes
+    const est = list.filter(l => !l.got), n = est.length;
+    total = Math.max(0, Math.round(total) - list.reduce((a,l) => a + (l.got ? l.scu : 0), 0));
+    est.forEach((l, i) => l.scu = Math.floor(total / n) + (i < total % n ? 1 : 0));
+  };
+  // A dropoff with its own SCU amount splits just that amount over its pickups (multi-dropoff contracts only).
+  const own = c.drops.length > 1 ? c.drops.filter(d => num(d.scu) > 0 && legs.some(l => l.d === d)) : [];
+  own.forEach(d => split(legs.filter(l => l.d === d), num(d.scu)));
+  // Everything else shares what remains of the contract total.
+  const rest = legs.filter(l => !own.includes(l.d));
+  if(rest.length) split(rest, Math.max(0, num(c.scu) - own.reduce((a,d) => a + num(d.scu), 0)));
   return legs;
 }
 function buildTasks(){
@@ -513,9 +523,17 @@ function buildTasks(){
     const cname = c.name.trim() || `Contract ${ci+1}`;
     const maxBox = Math.min(num(c.maxBox) || shipMax, shipMax);
     const legs = legsOf(c);
-    if(legs.length && num(c.scu) <= 0 && !legs.some(l => l.got)) warnings.push(`${cname} has no total SCU yet.`);
+    if(legs.length && num(c.scu) <= 0 && !legs.some(l => l.got) && !c.drops.some(d => num(d.scu) > 0)) warnings.push(`${cname} has no total SCU yet.`);
+    const ownDrops = c.drops.length > 1 ? c.drops.filter(d => num(d.scu) > 0 && legs.some(l => l.d === d)) : [];
+    const ownSum = ownDrops.reduce((a,d) => a + num(d.scu), 0);
+    if(ownDrops.length && ownDrops.length < legs.reduce((a,l) => a.add(l.d), new Set()).size && num(c.scu) > 0 && ownSum >= num(c.scu))
+      warnings.push(`${cname}: the dropoff amounts (${fmt(ownSum)} SCU) already use up the contract total, so the other dropoffs get nothing.`);
+    if(ownDrops.length && ownDrops.length === legs.reduce((a,l) => a.add(l.d), new Set()).size && num(c.scu) > 0 && ownSum !== Math.round(num(c.scu)))
+      warnings.push(`${cname}: the dropoff amounts add up to ${fmt(ownSum)} SCU but the contract total is ${fmt(num(c.scu))} SCU. The dropoff amounts are used.`);
+    ownDrops.forEach(d => { const g = legs.filter(l => l.d === d && l.got).reduce((a,l) => a + l.scu, 0);
+      if(g > num(d.scu)) warnings.push(`${cname}: the boxes you entered for ${displayLoc(d.dropoff)} add up to ${fmt(g)} SCU, more than its ${fmt(num(d.scu))} SCU.`); });
     const gotSum = legs.reduce((a,l) => a + (l.got ? l.scu : 0), 0);
-    if(gotSum > num(c.scu) && num(c.scu) > 0) warnings.push(`${cname}: the boxes you entered add up to ${fmt(gotSum)} SCU, more than the contract's ${fmt(num(c.scu))} SCU total.`);
+    if(gotSum > num(c.scu) && num(c.scu) > 0 && !ownDrops.length) warnings.push(`${cname}: the boxes you entered add up to ${fmt(gotSum)} SCU, more than the contract's ${fmt(num(c.scu))} SCU total.`);
     legs.forEach(({d, p, scu, got}) => {
       if(scu <= 0) return;
       const t = {id:p.id, pid:p.id, cid:c.id, did:d.id, got, group:cname, contract:cname, maxBox, pickup:p.pickup, dropoff:d.dropoff, scu, material:(d.material||'').trim(),
@@ -763,9 +781,10 @@ function renderForm(){
         <button class="x" data-act="delcontract" data-id="${c.id}" title="Remove contract">✕</button>
       </div>
       ${c.drops.map((d, di) => `<div class="drop">
-        <div class="row droprow">
+        <div class="row droprow${c.drops.length > 1 ? ' multi' : ''}">
           ${locPicker(`Dropoff ${c.drops.length > 1 ? di+1 : ''}`, `data-c="${c.id}" data-d="${d.id}" data-f="dropoff"`, 'd:' + d.id, d.dropoff, 'Type or choose dropoff…')}
           ${field('Material (optional)', `data-c="${c.id}" data-d="${d.id}" data-f="material" value="${esc(d.material)}" placeholder="e.g. Scrap"`)}
+          ${c.drops.length > 1 ? field('SCU for this dropoff (optional)', `type="number" inputmode="numeric" data-c="${c.id}" data-d="${d.id}" data-f="scu" value="${esc(d.scu)}" placeholder="auto"`, 'dropscu') : ''}
           <button class="x" data-act="deldrop" data-c="${c.id}" data-id="${d.id}" title="Remove dropoff">✕</button>
         </div>
         ${d.pickups.map(p => `<div class="row pick">
@@ -778,7 +797,7 @@ function renderForm(){
       <button data-act="adddrop" data-c="${c.id}">+ Add dropoff</button>
     </div>`;
   });
-  h += `<p class="small muted">The total SCU is split evenly across every pickup → dropoff pair. The ≈ figure next to each pickup is that share.</p>
+  h += `<p class="small muted">The total SCU is split evenly across every pickup → dropoff pair. On contracts with several dropoffs you can enter the SCU for a dropoff: that amount is split over just its pickups, and dropoffs left blank share what remains of the total. The ≈ figure next to each pickup is its share.</p>
     <div class="flex"><button class="primary" data-act="addcontract">+ Add contract</button><span class="spacer"></span><button class="ghost" data-act="clear">Clear all</button></div></div>`;
   document.getElementById('form').innerHTML = h;
   updateHints();
@@ -798,7 +817,7 @@ function updateHints(){
 function layoutBays(L){
   const bays = [];
   L.grids.forEach((g, gi) => { for(let r = 0; r < g.rows; r++) for(let c = 0; c < g.cols; c++) bays.push({g:gi, r, c, access:L.flatAccess ? 0 : r, zone:L.zones ? L.zones[gi] : null,
-      rank:L.zones && L.zones[gi] === 'lower' ? g.rows - 1 - r : r, boxes:[]}); });   // rank 0 = outermost row
+      rank:L.zones && L.zones[gi] === 'lower' ? g.rows - 1 - r : r, side:/starboard/i.test(g.name) ? 'starboard' : 'port', boxes:[]}); });   // rank 0 = outermost row
   return bays;
 }
 // Each bar is a row of SCU units. Boxes of 8 SCU and up take whole 8 SCU cells; 4, 2 and 1 SCU boxes
@@ -816,18 +835,30 @@ function findPos(b, size, L){
 }
 // Put boxes (already sorted: comes-off-last first) into the hardest-to-reach slots first,
 // keeping a contract leg's boxes together where possible. Returns false if something doesn't fit.
-function packInto(bays, boxes, L){
+function packInto(bays, boxes, L, onlySide){
+  let prefer = null;
+  if(L.outsideIn && !onlySide){
+    // One side of the ship per pickup: try to put everything picked up here on a single side, the lighter
+    // one first. If it can't all go on one side, fill the lighter side first and spill over to the other.
+    const used = s => bays.reduce((a, b) => a + (b.side === s ? b.boxes.reduce((q, y) => q + y.size, 0) : 0), 0);
+    const order = ['port', 'starboard'].sort((a, b) => used(a) - used(b));
+    for(const s of order){
+      const trial = bays.map(b => ({...b, boxes:[...b.boxes]}));
+      if(packInto(trial, boxes, L, s)){ bays.forEach((b, i) => { b.boxes = trial[i].boxes; }); return true; }
+    }
+    prefer = order[0];
+  }
   for(const box of boxes){
-    const fits = bays.map(b => ({b, p:findPos(b, box.size, L)})).filter(x => x.p >= 0);
+    const fits = bays.map(b => ({b, p:findPos(b, box.size, L)})).filter(x => x.p >= 0 && (!onlySide || x.b.side === onlySide));
     if(!fits.length) return false;
     const zoned = box.zone ? fits.filter(x => x.b.zone === box.zone) : [];
     const pool = zoned.length ? zoned : fits;
     if(L.outsideIn){
       // Outer rows before inner rows; within a row the slot nearest the front end comes first (findPos
-      // takes the lowest free position, and position 0 is the front end). Panels on either side take
-      // turns, emptiest first, so the load stays balanced.
+      // takes the lowest free position, and position 0 is the front end). Panels on one side
+      // fill in turn, emptiest first.
       const used = b => b.boxes.reduce((a, y) => a + y.size, 0);
-      const pick = pool.sort((x, y) => x.b.rank - y.b.rank || used(x.b) - used(y.b) || x.b.g - y.b.g || x.b.c - y.b.c)[0];
+      const pick = pool.sort((x, y) => (x.b.side === prefer ? 0 : 1) - (y.b.side === prefer ? 0 : 1) || x.b.rank - y.b.rank || used(x.b) - used(y.b) || x.b.g - y.b.g || x.b.c - y.b.c)[0];
       box.pos = pick.p; pick.b.boxes.push(box);
       continue;
     }
