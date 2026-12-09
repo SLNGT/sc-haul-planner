@@ -543,7 +543,69 @@ function candidates(pending, onboard, load, cap, byId){
   return [...locs.values()];
 }
 const STOP_COST = 2;   // a small cost per stop (landing, loading), so fewer stops win ties
+// Fast route search: distances precomputed between the places involved, cargo states as bitmasks,
+// and a memo of the cheapest way found to reach each (place, still-to-pick-up, aboard) state, so the
+// same situation reached by a worse route is never explored twice. Same stop order rules as before.
+// The result is cached, so ticking stops or changing display options doesn't re-run the search.
+const routeCache = {key:null, path:null};
 function planRoute(tasks, cap, start){
+  if(!tasks.length) return [];
+  const key = JSON.stringify([SYS.id, cap, start || '', W.customLocs, tasks.map(t => [t.id, t.pickup, t.dropoff, t.scu])]);
+  if(routeCache.key === key) return routeCache.path;
+  const path = tasks.length <= 30 ? planRouteFast(tasks, cap, start) : planRouteSlow(tasks, cap, start);
+  routeCache.key = key; routeCache.path = path;
+  return path;
+}
+function planRouteFast(tasks, cap, start){
+  const n = tasks.length;
+  const locIdx = new Map(), locName = [];
+  const li = s => { const k = norm(s); if(!locIdx.has(k)){ locIdx.set(k, locName.length); locName.push(s); } return locIdx.get(k); };
+  const P = tasks.map(t => li(t.pickup)), Dr = tasks.map(t => li(t.dropoff)), Q = tasks.map(t => t.scu);
+  const m = locName.length, S0 = m;   // row m = the starting point
+  const startLoc = start && start.trim() ? start : null;
+  const D = [];
+  for(let i = 0; i <= m; i++){ D.push(new Float64Array(m));
+    for(let j = 0; j < m; j++) D[i][j] = dist(i === m ? startLoc : locName[i], locName[j]); }
+  // tasks picked up at each place, biggest first (same order the old search loaded them)
+  const pickAt = Array.from({length:m}, () => []);
+  for(let i = 0; i < n; i++) pickAt[P[i]].push(i);
+  pickAt.forEach(a => a.sort((x, y) => Q[y] - Q[x] || x - y));
+  const ALL = n === 30 ? 0x3fffffff : (1 << n) - 1;
+  let best = Infinity, bestStops = null, nodes = 0;
+  const LIMIT = 400000, memo = new Map(), stack = [];
+  function dfs(loc, pend, onb, load, cost){
+    if(!pend && !onb){ if(cost < best){ best = cost; bestStops = stack.slice(); } return; }
+    // lower bound: every remaining place still has to be reached
+    let lb = 0; const row = D[loc];
+    for(let i = 0; i < n; i++){ const b = 1 << i;
+      if(pend & b){ if(row[P[i]] > lb) lb = row[P[i]]; if(row[Dr[i]] > lb) lb = row[Dr[i]]; }
+      else if(onb & b){ if(row[Dr[i]] > lb) lb = row[Dr[i]]; } }
+    if(cost + lb >= best) return;
+    const mk = loc + ':' + pend + ':' + onb;
+    const seen = memo.get(mk); if(seen !== undefined && seen <= cost) return;
+    memo.set(mk, cost);
+    if(++nodes > LIMIT && bestStops) return;
+    // places worth going to next (same rules as before)
+    const cand = [], has = new Uint8Array(m), free = cap - load;
+    for(let i = 0; i < n; i++) if(onb & (1 << i) && !has[Dr[i]]){ has[Dr[i]] = 1; cand.push(Dr[i]); }
+    for(let i = 0; i < n; i++) if(pend & (1 << i) && !has[P[i]] && Q[i] <= free + 1e-9){ has[P[i]] = 1; cand.push(P[i]); }
+    if(!cand.length) for(let i = 0; i < n; i++) if(pend & (1 << i) && !has[P[i]]){ has[P[i]] = 1; cand.push(P[i]); }
+    cand.sort((a, b) => row[a] - row[b]);
+    for(const L of cand){
+      let o = onb, pd = pend, ld = load; const del = [], pk = [];
+      for(let i = 0; i < n; i++) if(o & (1 << i) && Dr[i] === L){ del.push(i); o &= ~(1 << i); ld -= Q[i]; }
+      for(const i of pickAt[L]) if(pd & (1 << i) && ld + Q[i] <= cap + 1e-9){ pk.push(i); pd &= ~(1 << i); o |= (1 << i); ld += Q[i]; }
+      if(!del.length && !pk.length) continue;
+      stack.push({L, del, pk, ld});
+      dfs(L, pd, o, ld, cost + row[L] + STOP_COST);
+      stack.pop();
+      if(nodes > LIMIT && bestStops) return;
+    }
+  }
+  dfs(S0, ALL, 0, 0, 0);
+  return (bestStops || []).map(st => ({loc:locName[st.L], delivered:st.del.map(i => tasks[i].id), picked:st.pk.map(i => tasks[i].id), load:st.ld}));
+}
+function planRouteSlow(tasks, cap, start){
   const byId = {}; tasks.forEach(t => byId[t.id] = t);
   if(!tasks.length) return [];
   const startLoc = start && start.trim() ? start : null;
