@@ -141,6 +141,11 @@
   .ns-line .tag{margin-top:1px}
   .ns-body{margin-top:8px;max-height:55vh;overflow-y:auto;padding-right:4px}
   .ns-f{display:flex;gap:14px;margin-top:4px}
+  .ns-tabs{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}
+  .ns-tabs button{padding:5px 10px;font-size:12.5px}
+  .runh{font-weight:700;font-size:16px;color:var(--accent2);margin:6px 0 8px}
+  details.shiprun{border-top:2px solid var(--accent);margin-top:12px;padding-top:4px}
+  details.shiprun > summary{cursor:pointer}
   .ns-f .linkbtn{padding:4px 0;font-size:12.5px}
   body.has-next #results{position:static}
   .stop.flash{box-shadow:0 0 0 2px var(--accent)}
@@ -388,7 +393,7 @@ const uid = () => Math.random().toString(36).slice(2,9);
 const newPickup = () => ({id:uid(), pickup:''});
 const newDrop = () => ({id:uid(), dropoff:'', material:'', scu:'', pickups:[newPickup()]});
 const newContract = () => ({id:uid(), name:'', payout:'', scu:'', maxBox:'', drops:[newDrop()]});
-const newWs = () => ({contracts:[newContract()], start:'', customLocs:{}, done:{}, doneHash:''});
+const newWs = () => ({contracts:[newContract()], start:'', start2:'', customLocs:{}, done:{}, doneHash:'', done2:{}, doneHash2:''});
 function defaults(){
   return {system:'pyro', shipId:'raft', ships:JSON.parse(JSON.stringify(DEFAULT_SHIPS)), ws:{}, extOv:{}};
 }
@@ -410,6 +415,15 @@ const norm = s => String(s||'').trim().toLowerCase();
 const num = v => { const n = parseFloat(String(v).replace(/,/g,'')); return isFinite(n) ? n : 0; };
 const fmt = n => Math.round(n).toLocaleString();
 const ship = () => S.ships.find(s => s.id === S.shipId) || S.ships[0];
+// Two-ship hauling: ship A is the usual ship, ship B is picked separately. Each ship gets its own start,
+// route and tick-off list (run 0 = ship A, run 1 = ship B).
+const shipB = () => S.ships.find(s => s.id === S.shipB) || S.ships.find(s => s.id !== ship().id) || ship();
+const multi = () => !!S.multi;
+const fleet = () => multi() ? [ship(), shipB()] : [ship()];
+const fleetMaxBox = () => Math.min(...fleet().map(s => num(s.maxBox) || 32));
+const RUNKEY = [{start:'start', done:'done', hash:'doneHash'}, {start:'start2', done:'done2', hash:'doneHash2'}];
+const startOf = r => W[RUNKEY[r].start] || '';
+const doneOf = r => W[RUNKEY[r].done] || (W[RUNKEY[r].done] = {});
 const placeById = id => SYS.places.find(p => p.id === id);
 function gm(a, b){   // distance in Gm between two orbit codes
   let i = SYS.gmIdx[a], j = SYS.gmIdx[b];
@@ -517,8 +531,9 @@ function legsOf(c){
   return legs;
 }
 function buildTasks(){
-  const cap = num(ship().scu), tasks = [], warnings = [];
-  const shipMax = num(ship().maxBox) || 32;
+  // With two ships a leg is split into trips by the bigger hold, and boxes use the smaller max box size.
+  const cap = Math.max(...fleet().map(s => num(s.scu))), tasks = [], warnings = [];
+  const shipMax = fleetMaxBox();
   W.contracts.forEach((c, ci) => {
     const cname = c.name.trim() || `Contract ${ci+1}`;
     const maxBox = Math.min(num(c.maxBox) || shipMax, shipMax);
@@ -590,6 +605,60 @@ function planRoute(tasks, cap, start){
   const path = tasks.length <= 30 ? planRouteFast(tasks, cap, start) : planRouteSlow(tasks, cap, start);
   routeCache.key = key; routeCache.path = path;
   return path;
+}
+function pathCost(path, start){
+  let c = 0; path.forEach((s, i) => { c += dist(i === 0 ? (start && start.trim() ? start : null) : path[i-1].loc, s.loc) + STOP_COST; });
+  return c;
+}
+// Two ships: decide which ship carries each leg so both routes together finish soonest. The score is the
+// longer of the two routes (they travel at the same time) plus a little of the total, so spare effort isn't
+// wasted. Start from a greedy split, then keep moving or swapping legs between ships while that helps.
+const fleetCache = {key:null, res:null};
+function planFleet(tasks, caps, starts){
+  const key = JSON.stringify([SYS.id, caps, starts, W.customLocs, tasks.map(t => [t.id, t.pickup, t.dropoff, t.scu])]);
+  if(fleetCache.key === key) return fleetCache.res;
+  const n = tasks.length, memo = new Map(), deadline = Date.now() + 4000;
+  const plan = (k, set) => {
+    const ids = set.slice().sort((a, b) => a - b), mk = k + ':' + ids.join(',');
+    let r = memo.get(mk);
+    if(!r){ const sub = ids.map(i => tasks[i]);
+      const path = !sub.length ? [] : sub.length <= 30 ? planRouteFast(sub, caps[k], starts[k]) : planRouteSlow(sub, caps[k], starts[k]);
+      r = {path, cost:pathCost(path, starts[k])}; memo.set(mk, r); }
+    return r;
+  };
+  const score = sets => { const a = plan(0, sets[0]).cost, b = plan(1, sets[1]).cost; return Math.max(a, b) + 0.1 * (a + b); };
+  const fits = (k, i) => tasks[i].scu <= caps[k] + 1e-9;
+  const improve = sets => {
+    let cur = score(sets), again = true;
+    while(again && Date.now() < deadline){
+      again = false;
+      for(const k of [0, 1]) for(const i of sets[k].slice()){
+        if(!fits(1 - k, i)) continue;
+        const t = [sets[0].slice(), sets[1].slice()]; t[k] = t[k].filter(x => x !== i); t[1 - k].push(i);
+        const sc = score(t); if(sc < cur - 1e-6){ sets = t; cur = sc; again = true; }
+      }
+      for(const i of sets[0].slice()) for(const j of sets[1].slice()){
+        if(!sets[0].includes(i) || !sets[1].includes(j) || !fits(1, i) || !fits(0, j)) continue;
+        const t = [sets[0].filter(x => x !== i).concat(j), sets[1].filter(x => x !== j).concat(i)];
+        const sc = score(t); if(sc < cur - 1e-6){ sets = t; cur = sc; again = true; }
+      }
+    }
+    return {sets, cur};
+  };
+  // start 1: biggest legs first, each to whichever ship makes the score lowest
+  let sets = [[], []];
+  [...Array(n).keys()].sort((a, b) => tasks[b].scu - tasks[a].scu).forEach(i => {
+    let bestK = -1, bestS = Infinity;
+    for(const k of [0, 1]){ if(!fits(k, i)) continue; const t = [sets[0].slice(), sets[1].slice()]; t[k].push(i); const sc = score(t); if(sc < bestS){ bestS = sc; bestK = k; } }
+    sets[bestK < 0 ? 0 : bestK].push(i);
+  });
+  let best = improve(sets);
+  // start 2: everything on the bigger ship
+  const big = caps[1] > caps[0] ? 1 : 0, solo = [[], []]; solo[big] = [...Array(n).keys()].filter(i => fits(big, i)); solo[1 - big] = [...Array(n).keys()].filter(i => !fits(big, i));
+  const alt = improve(solo); if(alt.cur < best.cur - 1e-6) best = alt;
+  const res = {sets:best.sets.map(set => set.slice().sort((a, b) => a - b).map(i => tasks[i])), paths:[plan(0, best.sets[0]).path, plan(1, best.sets[1]).path]};
+  fleetCache.key = key; fleetCache.res = res;
+  return res;
 }
 function planRouteFast(tasks, cap, start){
   const n = tasks.length;
@@ -746,14 +815,20 @@ function commitCombo(el){
 function chooseCombo(el, name){ el.value = name; closeCombo(el); el.blur(); }
 
 function renderForm(){
-  const sh = ship();
-  let h = `<div class="card"><h2>Ship</h2>
+  const sh = ship(), mult = multi(), shB = shipB();
+  const shipSel = (act, cur, lbl) => `<div><label>${lbl}</label><select data-act="${act}">${S.ships.map(s => `<option value="${s.id}" ${s.id===cur.id?'selected':''}>${esc(s.name)} — ${fmt(num(s.scu))} SCU</option>`).join('')}</select></div>`;
+  let h = `<div class="card"><h2>${mult ? 'Ships' : 'Ship'}</h2>
+      <label class="toggle"><input type="checkbox" data-act="multi" ${mult ? 'checked' : ''}> Haul with two ships (the contracts are shared between them)</label>
       <div class="row g2">
-        <div><label>Ship</label><select data-act="ship">${S.ships.map(s => `<option value="${s.id}" ${s.id===sh.id?'selected':''}>${esc(s.name)} — ${fmt(num(s.scu))} SCU</option>`).join('')}</select></div>
-        ${locPicker('Starting location (optional)', `data-k="start"`, 'start', W.start, 'Where you are now')}
+        ${shipSel('ship', sh, mult ? 'Ship A' : 'Ship')}
+        ${locPicker(mult ? 'Ship A starts at (optional)' : 'Starting location (optional)', `data-k="start"`, 'start', W.start, 'Where you are now')}
       </div>
+      ${mult ? `<div class="row g2">
+        ${shipSel('shipb', shB, 'Ship B')}
+        ${locPicker('Ship B starts at (optional)', `data-k="start2"`, 'start2', W.start2 || '', 'Where it is now')}
+      </div>` : ''}
       <label class="toggle"><input type="checkbox" data-act="shownext" ${S.showNext !== false ? 'checked' : ''}> Pin the next stop at the top</label>
-      ${GRID_LAYOUTS[sh.id] ? `<label class="toggle"><input type="checkbox" data-act="showgrid" ${S.showGrid !== false ? 'checked' : ''}> Show cargo grid after each stop</label>` : ''}
+      ${fleet().some(x => GRID_LAYOUTS[x.id]) ? `<label class="toggle"><input type="checkbox" data-act="showgrid" ${S.showGrid !== false ? 'checked' : ''}> Show cargo grid after each stop</label>` : ''}
       <details><summary>Edit ships / add another ship</summary>
         ${S.ships.map(s => `<div class="row" style="grid-template-columns:1.4fr .8fr .8fr auto;margin-bottom:6px">
           ${field('Name', `data-ship="${s.id}" data-f="name" value="${esc(s.name)}"`)}
@@ -775,8 +850,8 @@ function renderForm(){
         ${field('Total SCU', `type="number" inputmode="numeric" data-c="${c.id}" data-f="scu" value="${esc(c.scu)}"`)}
         ${field('Payout (k aUEC)', `type="number" inputmode="decimal" data-c="${c.id}" data-f="payout" value="${esc(c.payout)}" placeholder="750 = 750k"`)}
         <div><label>Max box (SCU)</label><select data-c="${c.id}" data-f="maxBox">
-          <option value="">Ship max (${num(sh.maxBox) || 32})</option>
-          ${BOX_SIZES.filter(b => b <= (num(sh.maxBox) || 32)).map(b => `<option value="${b}" ${String(c.maxBox) === String(b) ? 'selected' : ''}>${b}</option>`).join('')}
+          <option value="">Ship max (${fleetMaxBox()})</option>
+          ${BOX_SIZES.filter(b => b <= fleetMaxBox()).map(b => `<option value="${b}" ${String(c.maxBox) === String(b) ? 'selected' : ''}>${b}</option>`).join('')}
         </select></div>
         <button class="x" data-act="delcontract" data-id="${c.id}" title="Remove contract">✕</button>
       </div>
@@ -947,58 +1022,91 @@ function drawGrid(snap, L, colorOf, byId){
 }
 
 /* ---------- Rendering: results ---------- */
-function renderResults(){
-  const sh = ship(), {tasks, warnings, cap} = buildTasks();
-  const byId = {}; tasks.forEach(t => byId[t.id] = t);
-  const path = planRoute(tasks, cap, W.start);
-  const pl = placements(path);
-  const L = GRID_LAYOUTS[sh.id];
-  // Colour = dropoff location, numbered in the order you reach them
-  const dropOrder = [];
-  path.forEach(st => { if(st.delivered.length && !dropOrder.includes(norm(st.loc))) dropOrder.push(norm(st.loc)); });
-  const colorOf = t => CARGO_COLORS[Math.max(0, dropOrder.indexOf(norm(t.dropoff))) % CARGO_COLORS.length];
-  const snaps = L && path.length ? simulateGrid(path, byId, pl[0].offAt, L) : null;
-  const hash = JSON.stringify([W.start, path.map(st => [norm(st.loc), [...st.picked].sort(), [...st.delivered].sort()])]);
-  if(hash !== W.doneHash){ W.doneHash = hash; W.done = {}; save(); }
+// One "run" per ship in use: the legs it carries and its own stop order.
+function runsFor(tasks, cap){
+  const ships = fleet();
+  if(ships.length === 1) return [{r:0, sh:ships[0], cap, start:W.start || '', tasks, path:planRoute(tasks, cap, W.start)}];
+  const caps = ships.map(x => num(x.scu)), starts = [startOf(0), startOf(1)];
+  const f = planFleet(tasks, caps, starts);
+  return ships.map((sh, r) => ({r, sh, cap:caps[r], start:starts[r], tasks:f.sets[r], path:f.paths[r]}));
+}
+const runName = (run, mult) => mult ? `Ship ${'AB'[run.r]} · ${run.sh.name}` : '';
+const travelOf = run => { let t = 0; run.path.forEach((s, i) => t += dist(i === 0 ? (run.start.trim() ? run.start : null) : run.path[i-1].loc, s.loc)); return t; };
 
+function renderResults(){
+  const {tasks, warnings, cap} = buildTasks();
+  const runs = runsFor(tasks, cap), mult = runs.length > 1;
   const used = new Map();
   tasks.forEach(t => [t.pickup, t.dropoff].forEach(l => { if(l.trim()) used.set(norm(l), l.trim()); }));
-  if(W.start.trim()) used.set(norm(W.start), W.start.trim());
+  runs.forEach(run => { if(run.start.trim()) used.set(norm(run.start), run.start.trim()); });
   const unknown = [...used.values()].filter(l => !Object.keys(SYS.known).some(k => norm(k) === norm(l)));
 
   let h = `<div class="card"><h2>Route plan</h2>`;
   if(!tasks.length){
     h += `<p class="muted">Add a contract with a total SCU, a dropoff and at least one pickup to see your route.</p>`;
     warnings.forEach(w => h += `<div class="warn">${esc(w)}</div>`);
-    renderNext([], [], 0);
+    renderNext([], 0);
     document.getElementById('results').innerHTML = h + `</div>`; return;
   }
-  const peak = Math.max(0, ...path.map(s => s.load));
-  let travel = 0; path.forEach((s, i) => travel += dist(i === 0 ? (W.start.trim() ? W.start : null) : path[i-1].loc, s.loc));
   const totalScu = tasks.reduce((a,t) => a + t.scu, 0);
   const pay = W.contracts.reduce((a,c) => a + (legsOf(c).length ? num(c.payout) * 1000 : 0), 0);
-  h += `<div class="stat">
-      <div><span>Stops</span><b>${path.length}</b></div>
-      <div><span>Travel</span><b>≈ ${fmt(travel)} Gm</b></div>
+  if(mult){
+    const trav = runs.map(travelOf);
+    h += `<div class="stat">
+      <div><span>Run finishes in</span><b>≈ ${fmt(Math.max(...trav))} Gm</b></div>
+      <div><span>Both ships travel</span><b>≈ ${fmt(trav[0] + trav[1])} Gm</b></div>
       <div><span>Total cargo</span><b>${fmt(totalScu)} SCU</b></div>
-      <div><span>Fullest hold</span><b>${fmt(peak)} / ${fmt(cap)}</b></div>
       <div><span>Payout</span><b class="money">${fmt(pay)}</b></div>
       ${totalScu ? `<div><span>aUEC / SCU</span><b>${fmt(pay/totalScu)}</b></div>` : ''}
-    </div>`;
+    </div><p class="small muted">Each leg (pickup → dropoff) goes to one ship, chosen so the longer of the two routes is as short as possible. Both ships travel at the same time. Each ship's boxes use the smaller of the two max box sizes.</p>`;
+  }
   warnings.forEach(w => h += `<div class="warn">${esc(w)}</div>`);
-
   if(unknown.length && SYS.places.length){
     h += `<div class="warn"><b>Where are these?</b> Pick the planet, moon or Lagrange point for each place I don't know yet. Until you do, the route has to guess its distances.
       ${unknown.map(l => `<div class="row g2" style="margin-top:6px;align-items:center"><div>${esc(l)}</div>
         <select data-act="locbody" data-loc="${esc(l)}"><option value="">Not sure</option>${SYS.groups.map(g => `<optgroup label="${esc(g)}">${SYS.places.filter(p => p.group === g).map(p => `<option value="${p.id}" ${W.customLocs[l]===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>`).join('')}
     </div>`;
   }
+  runs.forEach(run => { const R = renderRun(run, tasks, pay, mult); run.stops = R.stops; h += R.html; });
+  renderNext(runs, pay);
+  const notes = [...new Set(runs.map(x => GRID_LAYOUTS[x.sh.id]).filter(Boolean).map(x => x.note))];
+  if(notes.length && S.showGrid !== false) h += `<p class="small muted">${notes.map(esc).join(' ')} Boxes are split using each contract's max box size, largest first. Each 8 SCU cell is drawn as 2 × 4 one-SCU squares, so 4, 2 and 1 SCU boxes show as half-cells, quarter-cells and single squares.</p>`;
+  h += `<p class="small muted">External freight elevators: every gateway has them; other stations are from UEX Corp's station data and community reports from patches 4.4 to 4.8. Tap "Mark" on a stop if the game shows otherwise; it's remembered. SCU per pickup is an even-split estimate until you enter the boxes you actually picked up. ${SYS.distNote || `No distance data for ${esc(SYS.name)} yet, so the stop order only avoids extra stops and keeps pickups before dropoffs.`}</p></div>`;
+  document.getElementById('results').innerHTML = h;
+}
+
+// The stat block, colour key and stop list for one ship.
+function renderRun(run, allTasks, pay, mult){
+  const {sh, cap, path, tasks} = run, rn = run.r, dn = doneOf(rn), name = runName(run, mult);
+  const byId = {}; tasks.forEach(t => byId[t.id] = t);
+  if(!path.length) return {stops:[], html:`<div class="shiprun"><div class="runh">${esc(name)}</div><p class="muted small">No cargo for this ship: the other ship carries everything.</p></div>`};
+  const pl = placements(path);
+  const L = GRID_LAYOUTS[sh.id];
+  // Colour = dropoff location, numbered in the order you reach them
+  const dropOrder = [];
+  path.forEach(st => { if(st.delivered.length && !dropOrder.includes(norm(st.loc))) dropOrder.push(norm(st.loc)); });
+  const colorOf = t => CARGO_COLORS[Math.max(0, dropOrder.indexOf(norm(t.dropoff))) % CARGO_COLORS.length];
+  const snaps = L ? simulateGrid(path, byId, pl[0].offAt, L) : null;
+  const hash = JSON.stringify([run.start, path.map(st => [norm(st.loc), [...st.picked].sort(), [...st.delivered].sort()])]);
+  if(hash !== (W[RUNKEY[rn].hash] || '')){ W[RUNKEY[rn].hash] = hash; W[RUNKEY[rn].done] = {}; save(); }
+  const done = doneOf(rn);
+
+  let h = '';
+  const peak = Math.max(0, ...path.map(s => s.load)), travel = travelOf(run);
+  const runScu = tasks.reduce((a,t) => a + t.scu, 0);
+  h += `<div class="stat">
+      <div><span>Stops</span><b>${path.length}</b></div>
+      <div><span>Travel</span><b>≈ ${fmt(travel)} Gm</b></div>
+      <div><span>${mult ? 'Cargo on this ship' : 'Total cargo'}</span><b>${fmt(runScu)} SCU</b></div>
+      <div><span>Fullest hold</span><b>${fmt(peak)} / ${fmt(cap)}</b></div>
+      ${mult ? '' : `<div><span>Payout</span><b class="money">${fmt(pay)}</b></div>${runScu ? `<div><span>aUEC / SCU</span><b>${fmt(pay/runScu)}</b></div>` : ''}`}
+    </div>`;
   if(L){
     const chips = [];
     path.forEach((st, i) => { if(st.delivered.length && !chips.some(c => c.k === norm(st.loc))) chips.push({k:norm(st.loc), t:byId[st.delivered[0]], i}); });
     h += `<div class="chips"><b style="font-weight:600">${S.showGrid !== false ? 'Grid colours' : 'Colours'} = dropoff:</b>${chips.map(c => `<span><i style="background:${colorOf(c.t)}"></i>Stop ${c.i + 1} · ${esc(displayLoc(c.t.dropoff))}</span>`).join('')}</div>`;
     if(L.slot * L.grids.reduce((a, g) => a + g.rows * g.cols, 0) !== num(sh.scu))
-      h += `<div class="warn">The cargo grid drawing assumes the standard ${fmt(L.slot * L.grids.reduce((a, g) => a + g.rows * g.cols, 0))} SCU layout, but this ship is set to ${fmt(num(sh.scu))} SCU.</div>`;
+      h += `<div class="warn">The cargo grid drawing assumes the standard ${fmt(L.slot * L.grids.reduce((a, g) => a + g.rows * g.cols, 0))} SCU layout, but ${esc(sh.name)} is set to ${fmt(num(sh.scu))} SCU.</div>`;
   } else {
     h += `<p class="small muted">The cargo grid view is only available for the RAFT and Hull B.</p>`;
   }
@@ -1006,8 +1114,8 @@ function renderResults(){
 
   const stops = [];   // per stop: {sub, body, summary} so the next-stop panel can reuse them
   path.forEach((s, i) => {
-    const b = placeOf(s.loc), done = !!W.done[i];
-    const hop = i === 0 && !W.start.trim() ? null : dist(i === 0 ? W.start : path[i-1].loc, s.loc);
+    const b = placeOf(s.loc), isDone = !!done[i];
+    const hop = i === 0 && !run.start.trim() ? null : dist(i === 0 ? run.start : path[i-1].loc, s.loc);
     const sub = `${b ? esc(b.name) : 'Location not set'}${hop === null ? ' · start here' : ` · ${hop < 2 ? 'same area' : '≈ ' + fmt(hop) + ' Gm from last stop'}`}`;
     const top = h; h = '';   // build this stop's body on its own
     const summary = [];
@@ -1032,54 +1140,59 @@ function renderResults(){
         ${L && L.zones ? (zoneOf(t) === 'upper'
             ? `<div class="place p-front">Upper panels: both ends have an external freight elevator</div>`
             : `<div class="place p-back">Lower panels: ${stopKind(t.pickup) === 'ext' ? 'it comes off at a stop without an external elevator' : 'loaded without an external elevator'}, so keep it reachable</div>`)
-          : `<div class="place ${cls}">${ptxt}</div>`}${gotEditor(t, tasks)}</div></div>`; });
+          : `<div class="place ${cls}">${ptxt}</div>`}${gotEditor(t, allTasks)}</div></div>`; });
     const pct = cap ? Math.min(100, s.load/cap*100) : 0;
     h += `<div class="small muted" style="margin-top:6px">In the hold when you leave: ≈ ${fmt(s.load)} / ${fmt(cap)} SCU</div><div class="bar"><i style="width:${pct}%"></i></div>`;
     if(snaps && S.showGrid !== false){
       const sn = snaps[i];
       if(sn.overflow) h += `<div class="warn">These boxes don't fit the grid as split. Try a smaller max box size for one of the contracts.</div>`;
       else if(sn.reshuffle) h += `<div class="warn">The new boxes don't fit around the cargo already aboard, so the hold below is rearranged. Move boxes before loading.</div>`;
-      h += `<details class="hold" ${done ? '' : 'open'}><summary>Cargo grid after this stop (colour = dropoff, number = box size in SCU, white outline = just loaded)</summary>${drawGrid(sn, L, colorOf, byId)}</details>`;
+      h += `<details class="hold" ${isDone ? '' : 'open'}><summary>Cargo grid after this stop (colour = dropoff, number = box size in SCU, white outline = just loaded)</summary>${drawGrid(sn, L, colorOf, byId)}</details>`;
     }
     const body = h; h = top;
     stops.push({sub, body, summary:summary.join(''), loc:s.loc});
-    h += `<div class="stop ${done?'done':''}" id="stop-${i}"><div class="stop-h">
+    h += `<div class="stop ${isDone?'done':''}" id="stop-${rn}-${i}"><div class="stop-h">
         <div class="num">${i+1}</div>
         <div style="flex:1"><div class="loc">${esc(displayLoc(s.loc))}</div><div class="small muted">${sub}</div></div>
-        <input type="checkbox" data-act="done" data-i="${i}" ${done?'checked':''} title="Mark stop done">
+        <input type="checkbox" data-act="done" data-r="${rn}" data-i="${i}" ${isDone?'checked':''} title="Mark stop done">
       </div><div class="stop-b">${body}</div></div>`;
   });
-  renderNext(path, stops, pay);
-  if(L && S.showGrid !== false) h += `<p class="small muted">${esc(L.note)} Boxes are split using each contract's max box size, largest first. Each 8 SCU cell is drawn as 2 × 4 one-SCU squares, so 4, 2 and 1 SCU boxes show as half-cells, quarter-cells and single squares.</p>`;
-  h += `<p class="small muted">External freight elevators: every gateway has them; other stations are from UEX Corp's station data and community reports from patches 4.4 to 4.8. Tap "Mark" on a stop if the game shows otherwise; it's remembered. SCU per pickup is an even-split estimate until you enter the boxes you actually picked up. ${SYS.distNote || `No distance data for ${esc(SYS.name)} yet, so the stop order only avoids extra stops and keeps pickups before dropoffs.`}</p></div>`;
-  document.getElementById('results').innerHTML = h;
+  if(!mult) return {stops, html:h};
+  const left = path.filter((_, i) => !done[i]).length;
+  return {stops, html:`<details class="shiprun" open><summary class="runh">${esc(name)} <span class="muted small">· ${path.length} stops · ≈ ${fmt(travel)} Gm · ${left ? left + ' left' : 'done ✓'}</span></summary>${h}</details>`};
 }
 
 /* ---------- Next stop panel (pinned at the top) ---------- */
-function renderNext(path, stops, pay){
+function renderNext(runs, pay){
   const box = document.getElementById('nextstop');
   if(!box) return;
-  if(!path || !path.length || S.showNext === false){ box.innerHTML = ''; box.hidden = true; document.body.classList.remove('has-next'); return; }
+  const live = (runs || []).filter(x => x.path && x.path.length);
+  if(!live.length || S.showNext === false){ box.innerHTML = ''; box.hidden = true; document.body.classList.remove('has-next'); return; }
   box.hidden = false; document.body.classList.add('has-next');
-  const i = path.findIndex((_, k) => !W.done[k]);
-  const lastDone = (() => { for(let k = path.length - 1; k >= 0; k--) if(W.done[k]) return k; return -1; })();
-  const undo = lastDone >= 0 ? `<button class="ghost small" data-act="nextundo" data-i="${lastDone}" title="Un-tick stop ${lastDone + 1}">↶ Undo</button>` : '';
+  const run = live.find(x => x.r === S.nextShip) || live[0], rn = run.r, path = run.path, stops = run.stops, dn = doneOf(rn);
+  const mult = live.length > 1, tag = mult ? `Ship ${'AB'[rn]} · ` : '';
+  const tabs = mult ? `<div class="ns-tabs">${live.map(x => { const left = x.path.filter((_, k) => !doneOf(x.r)[k]).length;
+      return `<button class="small ${x.r === rn ? 'primary' : 'ghost'}" data-act="nexttab" data-r="${x.r}">${'AB'[x.r]} · ${esc(x.sh.name)} · ${left ? left + ' left' : 'done ✓'}</button>`; }).join('')}</div>` : '';
+  const i = path.findIndex((_, k) => !dn[k]);
+  const lastDone = (() => { for(let k = path.length - 1; k >= 0; k--) if(dn[k]) return k; return -1; })();
+  const undo = lastDone >= 0 ? `<button class="ghost small" data-act="nextundo" data-r="${rn}" data-i="${lastDone}" title="Un-tick stop ${lastDone + 1}">↶ Undo</button>` : '';
   if(i < 0){
-    box.innerHTML = `<div class="ns-in"><div class="ns-h"><div class="num">✓</div>
-      <div style="flex:1"><div class="ns-label">All ${path.length} stops done</div><div class="loc">Run complete${pay ? ` · ${fmt(pay)} aUEC` : ''}</div></div>${undo}</div></div>`;
+    const allDone = live.every(x => x.path.every((_, k) => doneOf(x.r)[k]));
+    box.innerHTML = `<div class="ns-in">${tabs}<div class="ns-h"><div class="num">✓</div>
+      <div style="flex:1"><div class="ns-label">${tag}All ${path.length} stops done</div><div class="loc">${mult && !allDone ? 'This ship is finished' : 'Run complete'}${pay && allDone ? ` · ${fmt(pay)} aUEC` : ''}</div></div>${undo}</div></div>`;
     return;
   }
   const st = stops[i], open = !!S.nextOpen;
-  const prevBody = box.querySelector('.ns-body'), keep = prevBody && box.dataset.stop === String(i) ? prevBody.scrollTop : 0;
-  box.dataset.stop = i;
-  box.innerHTML = `<div class="ns-in">
+  const prevBody = box.querySelector('.ns-body'), key = rn + ':' + i, keep = prevBody && box.dataset.stop === key ? prevBody.scrollTop : 0;
+  box.dataset.stop = key;
+  box.innerHTML = `<div class="ns-in">${tabs}
     <div class="ns-h"><div class="num">${i + 1}</div>
-      <div style="flex:1;min-width:0"><div class="ns-label">Next stop · ${i + 1} of ${path.length}</div>
+      <div style="flex:1;min-width:0"><div class="ns-label">${tag}Next stop · ${i + 1} of ${path.length}</div>
         <div class="loc">${esc(displayLoc(st.loc))}</div><div class="small muted">${st.sub}</div></div>
-      ${undo}<button class="primary ns-done" data-act="nextdone" data-i="${i}">✓ Done</button></div>
+      ${undo}<button class="primary ns-done" data-act="nextdone" data-r="${rn}" data-i="${i}">✓ Done</button></div>
     ${open ? `<div class="ns-body">${st.body}</div>` : `<div class="ns-sum">${st.summary}</div>`}
     <div class="ns-f"><button class="linkbtn" data-act="nexttoggle">${open ? '▴ Less' : '▾ Details, boxes & grid'}</button>
-      <button class="linkbtn" data-act="nextgo" data-i="${i}">Show in route list</button></div>
+      <button class="linkbtn" data-act="nextgo" data-r="${rn}" data-i="${i}">Show in route list</button></div>
   </div>`;
   const nb = box.querySelector('.ns-body'); if(nb && keep) nb.scrollTop = keep;
 }
@@ -1093,7 +1206,7 @@ function gotEditor(t, tasks){
   const a = `data-c="${t.cid}" data-d="${t.did}" data-p="${t.pid}"`;
   if(openGot !== t.pid)
     return `<button class="ghost small gotbtn" data-act="gotopen" ${a}>${p.got ? 'Edit boxes picked up' : 'Enter boxes picked up'}</button>`;
-  const shipMax = num(ship().maxBox) || 32;
+  const shipMax = fleetMaxBox();
   const counts = p.got || {};
   if(!p.got) gotEstimate(t.pid, tasks).forEach(b => counts[b] = (counts[b] || 0) + 1);
   const total = BOX_SIZES.reduce((s, b) => s + b * (counts[b] || 0), 0);
@@ -1145,10 +1258,12 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const el = e.target, d = el.dataset;
   if(d.act === 'ship'){ S.shipId = el.value; all(); }
+  else if(d.act === 'shipb'){ S.shipB = el.value; all(); }
+  else if(d.act === 'multi'){ S.multi = el.checked; all(); }
   else if(d.act === 'locbody'){ W.customLocs[d.loc] = el.value; save(); all(); }
   else if(d.act === 'shownext'){ S.showNext = el.checked; save(); renderResults(); }
   else if(d.act === 'showgrid'){ S.showGrid = el.checked; save(); renderResults(); }
-  else if(d.act === 'done'){ W.done[d.i] = el.checked; save(); renderResults(); }
+  else if(d.act === 'done'){ doneOf(+d.r || 0)[d.i] = el.checked; save(); renderResults(); }
   else if(d.ship && d.f === 'name'){ renderForm(); }
   else if(el.tagName === 'SELECT' && d.c && d.f){ setField(d, el.value); all(); }
 });
@@ -1191,14 +1306,16 @@ document.addEventListener('click', e => {
   else if(a === 'addpick') c?.drops.find(x => x.id === d.d)?.pickups.push(newPickup());
   else if(a === 'delpick'){ const dr = c?.drops.find(x => x.id === d.d); if(dr){ dr.pickups = dr.pickups.filter(x => x.id !== d.id); if(!dr.pickups.length) dr.pickups.push(newPickup()); } }
   else if(a === 'addship'){ const s = {id:uid(), name:'New ship', scu:100, maxBox:32}; S.ships.push(s); S.shipId = s.id; }
-  else if(a === 'delship'){ S.ships = S.ships.filter(s => s.id !== d.id); if(S.shipId === d.id) S.shipId = S.ships[0].id; }
-  else if(a === 'resetships'){ if(!armed(el)) return; S.ships = JSON.parse(JSON.stringify(DEFAULT_SHIPS)); S.shipId = 'raft'; }
+  else if(a === 'delship'){ S.ships = S.ships.filter(s => s.id !== d.id); if(S.shipId === d.id) S.shipId = S.ships[0].id; if(S.shipB === d.id) delete S.shipB; }
+  else if(a === 'resetships'){ if(!armed(el)) return; S.ships = JSON.parse(JSON.stringify(DEFAULT_SHIPS)); S.shipId = 'raft'; delete S.shipB; }
   else if(a === 'clear'){ if(!armed(el)) return; W.contracts = [newContract()]; }
-  else if(a === 'nextdone'){ W.done[d.i] = true; save(); renderResults(); return; }
-  else if(a === 'nextundo'){ delete W.done[d.i]; save(); renderResults(); return; }
+  else if(a === 'nextdone'){ doneOf(+d.r || 0)[d.i] = true; save(); renderResults(); return; }
+  else if(a === 'nextundo'){ delete doneOf(+d.r || 0)[d.i]; save(); renderResults(); return; }
+  else if(a === 'nexttab'){ S.nextShip = +d.r; save(); renderResults(); return; }
   else if(a === 'nexttoggle'){ S.nextOpen = !S.nextOpen; save(); renderResults(); return; }
   else if(a === 'nextgo'){
-    const el2 = document.getElementById('stop-' + d.i); if(!el2) return;
+    const el2 = document.getElementById('stop-' + (d.r || 0) + '-' + d.i); if(!el2) return;
+    el2.closest('details.shiprun')?.setAttribute('open', '');
     const off = (document.getElementById('nextstop')?.offsetHeight || 0) + 8;
     window.scrollTo(0, el2.getBoundingClientRect().top + window.scrollY - off);
     el2.classList.add('flash'); setTimeout(() => el2.classList.remove('flash'), 1400); return;
