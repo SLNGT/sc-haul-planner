@@ -1,0 +1,12 @@
+# Star Citizen Haul Planner
+
+A single-page planner for Star Citizen cargo hauling contracts (Stanton and Pyro).
+
+- Enter contracts with total SCU, dropoffs, optional materials and pickups.
+- Get a stop-by-stop route ordered by quantum travel distance.
+- See what to load and unload at each stop, external freight elevator info,
+  and a cargo grid for the Argo RAFT and MISC Hull B.
+
+Everything runs in the browser. Contracts are saved on your own device only.
+
+Distance and station data: UEX Corp and the Star Citizen Wiki. Not affiliated with Cloud Imperium Games.

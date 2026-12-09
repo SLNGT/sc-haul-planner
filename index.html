@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Star Citizen Haul Planner</title>
+<meta name="claude:search" content="A cargo contract hauling planner for Star Citizen, with a star system selector (Stanton, Pyro, Nyx) and a colour theme for each system; Stanton and Pyro have built-in stations, ground outposts and distances. Enter hauling contracts with a total SCU, their dropoffs, optional material and pickups chosen from searchable station and ground-outpost lists, choose a ship such as the RAFT or Hull B, and get an ordered stop-by-stop route with what to load and unload and where to place cargo in the hold. Dark, mobile-friendly layout with stop checkboxes.">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-64.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f0b09" id="themeColor">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Haul Planner">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Saira+Stencil+One&family=Exo+2:wght@300;400;500;600;700&family=Michroma&family=Jura:wght@400;500;600;700&display=swap">
+<style>
+  :root{ --good:#3fb950; --warn:#d29922; --bad:#f85149; --blue:#58a6ff; }
+  /* Pyro: dim flare star, rust and scorched orange */
+  body,body[data-theme=pyro]{
+    --bg:#0f0b09; --panel:#18110d; --panel2:#201712; --line:#3a2a1f; --text:#f1e6dc; --muted:#a8927f;
+    --accent:#ff7a2f; --accent2:#ffb27a; --accent-bg:#3d200e; --on-accent:#1d0a00; --field:#0b0806; --stop-h:#2a1d15;
+    --hdr:linear-gradient(100deg,#3a1708 0%,#1c0d07 45%,#0f0b09 100%);
+    --glow:radial-gradient(900px 500px at 100% -10%,rgba(255,96,24,.16),transparent 60%),radial-gradient(700px 400px at -10% 110%,rgba(140,40,10,.14),transparent 60%);
+  }
+  /* Stanton: clean corporate mobiGlas blue */
+  body[data-theme=stanton]{
+    --bg:#060c15; --panel:#0c1624; --panel2:#101f33; --line:#1d3450; --text:#e4f1ff; --muted:#86a2c0;
+    --accent:#2fc1ff; --accent2:#8fe1ff; --accent-bg:#0c3350; --on-accent:#00131f; --field:#050a12; --stop-h:#13283f;
+    --hdr:linear-gradient(100deg,#0b2c48 0%,#081a2c 45%,#060c15 100%);
+    --glow:radial-gradient(900px 500px at 100% -10%,rgba(47,193,255,.13),transparent 60%),radial-gradient(700px 400px at -10% 110%,rgba(30,90,200,.12),transparent 60%);
+  }
+  /* Nyx: dark violet nebula, icy Glaciem Ring teal */
+  body[data-theme=nyx]{
+    --bg:#0a0812; --panel:#130f1f; --panel2:#1a1530; --line:#2f2648; --text:#ece6ff; --muted:#9d93bd;
+    --accent:#a77bff; --accent2:#7fe3d6; --accent-bg:#2c1d52; --on-accent:#12052b; --field:#07050d; --stop-h:#221a3c;
+    --hdr:linear-gradient(100deg,#241247 0%,#150c2c 45%,#0a0812 100%);
+    --glow:radial-gradient(900px 500px at 100% -10%,rgba(167,123,255,.16),transparent 60%),radial-gradient(700px 400px at -10% 110%,rgba(80,220,200,.09),transparent 60%);
+  }
+
+  *{box-sizing:border-box}
+  html{background:#000}
+  svg.grid text{font-family:inherit}
+  body{margin:0;min-height:100vh;background:var(--glow),var(--bg);background-attachment:fixed;color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{padding:14px 16px;border-bottom:1px solid var(--line);background:var(--hdr)}
+  .hdr{max-width:1200px;margin:0 auto;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  header h1{margin:0;font-size:18px;letter-spacing:1.5px;font-weight:800}
+  .sysbar{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:rgba(0,0,0,.3)}
+  .sysbar button{border:0;border-radius:0;background:transparent;padding:8px 16px;font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:13px;color:var(--muted)}
+  .sysbar button.on{background:var(--accent);color:var(--on-accent)}
+  @media(max-width:640px){.sysbar{width:100%}.sysbar button{flex:1}}
+  header h1 span{color:var(--accent)}
+  header p{margin:2px 0 0;color:var(--muted);font-size:13px}
+  main{max-width:1200px;margin:0 auto;padding:12px;display:grid;gap:14px;grid-template-columns:1fr}
+  @media(min-width:980px){main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}#results{position:sticky;top:12px}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+  .card h2{margin:0 0 10px;font-size:15px;color:var(--accent2);text-transform:uppercase;letter-spacing:.8px}
+  .sub{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+  input,select{width:100%;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:9px 10px;font:inherit;min-width:0}
+  select{appearance:none;-webkit-appearance:none;padding-right:30px;cursor:pointer;
+    background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+    background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+  select.empty{color:var(--muted)}
+  input:focus,select:focus{outline:none;border-color:var(--accent)}
+  button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:8px 12px}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+  button.ghost{background:transparent}
+  button.x{padding:6px 10px;color:var(--bad);background:transparent}
+  button.small{font-size:13px;padding:6px 10px}
+  .row{display:grid;gap:8px;align-items:end}
+  .g2{grid-template-columns:1fr 1fr}
+  .head{grid-template-columns:1.5fr .8fr .8fr .8fr auto;margin-bottom:8px}
+  .drop{border-left:3px solid var(--accent);padding:4px 0 8px 10px;margin:0 0 10px}
+  .pick{grid-template-columns:1fr auto auto;padding-left:12px;margin-bottom:6px}
+  .hint{font-size:13px;color:var(--accent2);white-space:nowrap;padding-bottom:10px;min-width:60px;text-align:right}
+  .droprow{grid-template-columns:1.4fr 1fr auto;margin-bottom:6px}
+  .combo{position:relative}
+  .combo input{padding-right:30px;
+    background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+    background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+  .combo-list{position:absolute;left:0;right:0;top:calc(100% + 2px);max-height:280px;overflow-y:auto;z-index:50;
+    background:var(--field);border:1px solid var(--accent);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.6);min-width:220px}
+  .combo-sec{position:sticky;top:0;background:var(--panel2);color:var(--accent2);font-size:11px;font-weight:700;
+    text-transform:uppercase;letter-spacing:.5px;padding:6px 10px}
+  .combo-opt{padding:9px 12px;cursor:pointer}
+  .combo-opt.on,.combo-opt:hover{background:var(--accent-bg)}
+  .combo-opt .where{float:right;color:var(--muted);font-size:12px;margin-left:8px}
+  .combo-empty{padding:10px 12px;color:var(--muted);font-size:13px}
+  @media(max-width:640px){
+    .g2{grid-template-columns:1fr}
+    .head{grid-template-columns:1fr 1fr 1fr auto}.head .name{grid-column:1 / -1}
+    .pick{padding-left:4px}.drop{padding-left:8px}
+    .droprow{grid-template-columns:1fr auto}.droprow > div:nth-child(2){grid-column:1;grid-row:2}
+  }
+  .muted{color:var(--muted)} .small{font-size:12px}
+  .flex{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .spacer{flex:1}
+  .stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:10px}
+  .stat div{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px}
+  .stat b{display:block;font-size:17px}
+  .stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  .warn{border-left:3px solid var(--warn);background:#2a2110;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:13px}
+  .stop{border:1px solid var(--line);border-radius:10px;margin-bottom:10px;overflow:hidden;background:var(--panel2)}
+  .stop.done{opacity:.45}
+  .stop-h{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--stop-h);border-bottom:1px solid var(--line)}
+  .num{width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-weight:800;display:grid;place-items:center;flex:none}
+  .stop-h .loc{font-weight:700}
+  .stop-h input[type=checkbox]{width:22px;height:22px;accent-color:var(--good)}
+  .stop-b{padding:8px 12px}
+  .act{display:flex;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:14px}
+  .act:last-child{border-bottom:0}
+  .goted{margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+  .gotrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .gotc{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;min-width:76px}
+  .gotc button{min-width:30px;padding:4px 0}
+  .gotc b{min-width:20px;text-align:center}
+  .gotbtn{margin-top:6px}
+  .gotok{color:#4cc784;font-weight:600}
+  .extinfo{font-size:12.5px;padding:5px 8px;margin:-2px 0 6px;border-radius:6px;background:var(--panel2);border-left:3px solid var(--line)}
+  .extinfo.ext-ext{border-left-color:#4cc784}
+  .extinfo.ext-station{border-left-color:#f4b63f}
+  .extinfo.ext-ground{border-left-color:#c98a5a}
+  .linkbtn{background:none;border:0;padding:0 0 0 6px;color:var(--muted);text-decoration:underline;font-size:12px;cursor:pointer;min-height:0}
+  label.toggle{display:flex;align-items:center;gap:8px;margin:10px 0 2px;font-size:14px;color:var(--text);text-transform:none;letter-spacing:0;cursor:pointer}
+  label.toggle input{width:20px;height:20px;accent-color:var(--accent)}
+  .tag{font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;flex:none;align-self:flex-start;margin-top:2px}
+  .tag.un{background:#123821;color:var(--good)}
+  .tag.ld{background:var(--accent-bg);color:var(--accent2)}
+  .place{font-size:12px;margin-top:2px}
+  .p-front{color:var(--good)} .p-back{color:var(--blue)} .p-mid{color:var(--warn)} .p-any{color:var(--muted)}
+  .bar{height:8px;background:var(--field);border-radius:4px;overflow:hidden;margin-top:6px}
+  .bar i{display:block;height:100%;background:var(--accent)}
+  details summary{cursor:pointer;color:var(--muted);font-size:13px;margin:4px 0}
+  .money{color:var(--good)}
+  .legend{font-size:12px;color:var(--muted);margin:0 0 10px}
+  svg.grid{width:100%;max-width:560px;height:auto;display:block;margin:8px 0 2px}
+  svg.grid .slot{fill:var(--field);stroke:var(--line);stroke-dasharray:3 3}
+  svg.grid .tick{stroke:var(--line);stroke-width:1}
+  svg.grid .hull{fill:var(--panel2);stroke:var(--accent);stroke-width:1.5}
+  svg.grid .blade{stroke:var(--accent);stroke-width:5;stroke-linecap:round;opacity:.75}
+  svg.grid .box{stroke:rgba(0,0,0,.55);stroke-width:1}
+  svg.grid .box.new{stroke:#fff;stroke-width:1.6}
+  svg.grid .b-lbl{font:700 11px system-ui,sans-serif;fill:#0b0b0b}
+  svg.grid .g-name{font:700 11px system-ui,sans-serif;fill:var(--accent2);text-transform:uppercase;letter-spacing:.5px}
+  svg.grid .g-end{font:10px system-ui,sans-serif;fill:var(--muted)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;margin:0 0 10px}
+  .chips span{display:inline-flex;align-items:center;gap:5px}
+  .chips i{width:12px;height:12px;border-radius:3px;display:inline-block}
+  details.hold summary{color:var(--accent2)}
+
+  /* ---------- System character (subtle, on top of the colour themes) ---------- */
+  .card,.stop{position:relative}
+  .card::before,.stop::before{content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;z-index:2}
+
+  /* Pyro: worn, salvaged, frontier. Grainy grime, scuffed edges, hazard trim, stencil-style headings. */
+  body[data-theme=pyro]{
+    --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .75 0 0 0 0 .55 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background:var(--grain),var(--glow),var(--bg);background-attachment:fixed}
+  body[data-theme=pyro] header{border-bottom:0;position:relative}
+  body[data-theme=pyro] header::after{content:'';position:absolute;left:0;right:0;bottom:0;height:4px;opacity:.55;
+    background:repeating-linear-gradient(-45deg,var(--accent) 0 8px,#120a06 8px 16px)}
+  body[data-theme=pyro] .card,body[data-theme=pyro] .stop{border-color:transparent;border-radius:4px}
+  body[data-theme=pyro] .card::before,body[data-theme=pyro] .stop::before{border:1.5px solid #4a3526;filter:url(#rough)}
+  body[data-theme=pyro] .card{background:linear-gradient(180deg,rgba(255,140,60,.035),transparent 120px),var(--panel)}
+  /* Fonts: Pyro = utilitarian Barlow with stencil headings; Stanton = clean Exo 2; Nyx = Jura with wide Michroma headings */
+  body[data-theme=pyro]{font-family:'Barlow',system-ui,sans-serif}
+  body[data-theme=pyro] .card h2,body[data-theme=pyro] header h1,body[data-theme=pyro] .sysbar button{font-family:'Saira Stencil One','Arial Narrow',sans-serif;font-weight:400;letter-spacing:2px}
+  body[data-theme=pyro] .card h2{font-size:17px}
+  body[data-theme=pyro] header h1 span{text-shadow:0 0 14px rgba(255,110,30,.45)}
+  body[data-theme=pyro] .num{border-radius:3px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.35)}
+  body[data-theme=pyro] input,body[data-theme=pyro] select,body[data-theme=pyro] button{border-radius:3px}
+  body[data-theme=pyro] .sysbar{border-radius:3px}
+
+  /* Stanton: polished corporate mobiGlas. Fine HUD grid, glassy panels, hairline highlights, soft glow. */
+  body[data-theme=stanton]{
+    background:repeating-linear-gradient(0deg,rgba(47,193,255,.03) 0 1px,transparent 1px 44px),
+               repeating-linear-gradient(90deg,rgba(47,193,255,.03) 0 1px,transparent 1px 44px),var(--glow),var(--bg);background-attachment:fixed}
+  body[data-theme=stanton] header{border-bottom:0;position:relative}
+  body[data-theme=stanton] header::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;
+    background:linear-gradient(90deg,transparent,var(--accent) 30%,var(--accent2) 50%,var(--accent) 70%,transparent)}
+  body[data-theme=stanton] .card,body[data-theme=stanton] .stop{border-radius:14px;border-color:rgba(80,170,255,.22);
+    box-shadow:0 10px 30px rgba(0,10,30,.45),inset 0 1px 0 rgba(255,255,255,.06)}
+  body[data-theme=stanton] .card{background:linear-gradient(180deg,rgba(120,200,255,.06),rgba(120,200,255,0) 90px),var(--panel)}
+  body[data-theme=stanton]{font-family:'Exo 2',system-ui,sans-serif}
+  body[data-theme=stanton] .card h2{font-weight:500;letter-spacing:3px}
+  body[data-theme=stanton] header h1{font-weight:600;letter-spacing:3px}
+  body[data-theme=stanton] .num{box-shadow:0 0 0 3px rgba(47,193,255,.18),0 0 12px rgba(47,193,255,.35)}
+  body[data-theme=stanton] input,body[data-theme=stanton] select,body[data-theme=stanton] button{border-radius:8px}
+  body[data-theme=stanton] input:focus,body[data-theme=stanton] select:focus{box-shadow:0 0 0 3px rgba(47,193,255,.15)}
+  body[data-theme=stanton] .sysbar{border-radius:10px}
+
+  /* Nyx: remote and icy. Faint starfield, frosted panels with a cold rim of light. */
+  body[data-theme=nyx]{
+    background:radial-gradient(1px 1px at 20px 30px,rgba(255,255,255,.35),transparent),radial-gradient(1px 1px at 120px 80px,rgba(200,220,255,.25),transparent),
+               radial-gradient(1.5px 1.5px at 70px 150px,rgba(127,227,214,.3),transparent),radial-gradient(1px 1px at 170px 120px,rgba(255,255,255,.2),transparent),
+               var(--glow),var(--bg);background-size:200px 200px,200px 200px,200px 200px,200px 200px,auto,auto;background-attachment:fixed}
+  body[data-theme=nyx] .card,body[data-theme=nyx] .stop{border-radius:12px}
+  body[data-theme=nyx] .card::before{border-top:1px solid rgba(127,227,214,.35);border-radius:inherit}
+  body[data-theme=nyx] .card{background:linear-gradient(180deg,rgba(127,227,214,.04),transparent 100px),var(--panel)}
+  body[data-theme=nyx]{font-family:'Jura',system-ui,sans-serif;font-weight:500}
+  body[data-theme=nyx] b,body[data-theme=nyx] .stop-h .loc{font-weight:700}
+  body[data-theme=nyx] header h1,body[data-theme=nyx] .sysbar button{font-family:'Michroma',system-ui,sans-serif;font-weight:400;letter-spacing:1px}
+  body[data-theme=nyx] header h1{font-size:16px}
+  body[data-theme=nyx] .card h2{font-family:'Michroma',system-ui,sans-serif;font-weight:400;font-size:13px;background:linear-gradient(90deg,var(--accent2),var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:2px}
+
+  /* Each system button wears its own system's font */
+  body .sysbar button[data-v=pyro]{font-family:'Saira Stencil One','Arial Narrow',sans-serif;font-weight:400;letter-spacing:2px}
+  body .sysbar button[data-v=stanton]{font-family:'Exo 2',system-ui,sans-serif;font-weight:600;letter-spacing:2px}
+  body .sysbar button[data-v=nyx]{font-family:'Michroma',system-ui,sans-serif;font-weight:400;letter-spacing:1px;font-size:12px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rough" x="-2%" y="-2%" width="104%" height="104%"><feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.6" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
+
+<header>
+  <div class="hdr">
+    <div><h1>STAR CITIZEN <span>HAUL PLANNER</span></h1>
+      <p id="tagline"></p></div>
+    <div class="sysbar" id="sysbar"></div>
+  </div>
+</header>
+<main>
+  <section id="form"></section>
+  <section id="results"></section>
+</main>
+
+<script>
+/* ---------- Static data (edit freely) ---------- */
+// Places a location can be "at": planets, moons, Lagrange points and jump points. `code` keys the distance table.
+const PYRO_PLACES = [
+  {id:'p1',       name:'Pyro I',              code:'PYR1', group:'Pyro I'},
+  {id:'monox',    name:'Monox',               code:'PYR2', group:'Monox (Pyro II)'},
+  {id:'bloom',    name:'Bloom',               code:'PYR3', group:'Bloom (Pyro III)'},
+  {id:'p4',       name:'Pyro IV',             code:'PYR4', group:'Pyro IV'},
+  {id:'p5',       name:'Pyro V',              code:'PYR5', group:'Pyro V'},
+  ...['Ignis','Vatra','Adir','Fairo','Fuego','Vuur'].map(m => ({id:m.toLowerCase(), name:m + ' (Pyro V moon)', code:'PYR5', group:'Pyro V'})),
+  {id:'terminus', name:'Terminus',            code:'TER',  group:'Terminus (Pyro VI)'},
+];
+[['Pyro I','PYR1'],['Monox (Pyro II)','PYR2'],['Bloom (Pyro III)','PYR3'],['Pyro V','PYR5'],['Terminus (Pyro VI)','PYR6']].forEach(([g, pre]) => {
+  for(let k = 1; k <= 5; k++) PYRO_PLACES.push({id:pre + 'L' + k, name:g.split(' (')[0] + ' L' + k, code:pre + 'L' + k, group:g});
+});
+PYRO_PLACES.push({id:'PYSTJP', name:'Stanton jump point', code:'PYSTJP', group:'Jump points'},
+            {id:'PYNYJP', name:'Nyx jump point',     code:'PYNYJP', group:'Jump points'});
+const PYRO_GROUPS = ['Pyro I','Monox (Pyro II)','Bloom (Pyro III)','Pyro IV','Pyro V','Terminus (Pyro VI)','Jump points'];
+const PYRO_STATIONS = {
+  'Checkmate Station':'PYR2L4',
+  'Orbituary':'bloom', 'Starlight Service Station':'PYR3L1', 'Patch City':'PYR3L3',
+  'Gaslight':'PYR5L2', "Rod's Fuel 'N Supplies":'PYR5L4', "Rat's Nest":'PYR5L5',
+  'Ruin Station':'terminus', 'Endgame':'PYR6L3', 'Dudley & Daughters':'PYR6L4', 'Megumi Refueling':'PYR6L5',
+  'Stanton Gateway':'PYSTJP', 'Nyx Gateway':'PYNYJP',
+};
+// Quantum distances in Gm between Pyro orbits (source: UEX Corp, game versions 4.3-4.5). Upper triangle, row by row.
+const PYRO_GM_CODES = ["PYNYJP", "PYR1", "PYR1L1", "PYR1L2", "PYR1L3", "PYR1L4", "PYR1L5", "PYR2", "PYR2L1", "PYR2L2", "PYR2L3", "PYR2L4", "PYR2L5", "PYR3", "PYR3L1", "PYR3L2", "PYR3L3", "PYR3L4", "PYR3L5", "PYR4", "PYR5", "PYR5L1", "PYR5L2", "PYR5L3", "PYR5L4", "PYR5L5", "PYR6L1", "PYR6L2", "PYR6L3", "PYR6L4", "PYR6L5", "PYRO", "PYSTJP", "TER"];
+const PYRO_GM_FLAT = [43,44,43,58,44,51,50,50,50,57,58,40,48,47,48,56,33,68,32,32,32,33,92,81,30,83,88,88,28,117,50,103,86,1,1,17,8,8,15,15,16,14,19,7,13,11,15,24,10,25,41,41,36,45,49,50,35,63,67,73,60,74,8,60,65,2,16,8,8,15,14,16,13,18,6,13,12,15,23,11,25,41,41,36,45,48,49,36,63,68,73,61,74,7,59,65,18,9,9,16,15,17,14,19,7,13,11,14,24,10,26,41,40,36,45,49,51,34,62,67,74,59,75,9,61,65,14,15,11,10,12,14,4,18,25,23,27,14,26,11,47,47,42,51,38,36,51,71,75,64,77,63,9,46,73,14,8,7,9,18,14,4,21,19,23,17,13,25,35,35,30,39,51,43,40,71,76,65,66,76,8,61,73,19,18,20,6,18,14,10,9,12,26,18,20,49,48,44,53,41,50,39,58,63,77,66,66,8,53,60,1,1,21,9,12,28,26,29,9,21,22,36,35,31,40,49,35,43,77,81,58,71,74,11,57,79,2,20,8,12,27,25,28,9,20,21,37,36,32,40,48,36,48,76,80,59,71,73,10,56,78,22,9,13,29,27,30,8,21,23,35,35,31,39,50,35,49,78,82,57,71,75,12,57,80,17,19,14,12,15,27,24,16,53,53,49,57,35,49,43,57,62,77,71,61,11,48,59,18,28,26,30,10,27,14,44,44,40,48,41,33,53,75,79,60,78,65,11,48,77,19,17,21,21,9,28,34,34,30,38,53,48,36,69,73,68,59,79,11,64,71,2,2,35,18,29,52,52,48,56,46,61,30,50,54,86,58,71,18,60,52,4,34,17,28,51,51,46,55,46,59,31,51,56,84,59,70,16,59,54,37,19,31,53,53,49,57,47,62,29,48,53,87,58,71,20,61,50,29,23,38,37,33,41,49,27,57,84,88,51,79,74,18,55,86,35,35,34,30,38,59,56,28,65,70,75,51,84,18,70,68,58,58,54,62,27,37,58,69,73,69,85,52,18,35,71,0,5,4,85,55,53,99,104,56,60,110,43,92,102,4,4,85,55,52,99,104,56,60,110,43,92,101,9,80,53,50,95,100,56,59,105,39,88,98,89,58,55,103,108,57,61,114,47,96,105,55,76,66,69,90,105,25,43,16,67,84,106,110,35,105,74,43,52,108,54,58,101,29,99,43,90,56,5,134,76,78,66,82,2,139,80,80,71,85,3,115,108,68,87,136,128,68,119,78,68,22,78,53,68,83];
+// Surface outposts and settlements (source: starcitizen.tools, Dec 2026)
+const PYRO_GROUND = {
+  p1: ['Gray Gardens Depot',"Stag's Rut",'Rustville','Lazarus Phoenix Research Lab','Lazarus Tithonus Research Lab',
+       'Lazarus Transport Hub Phoenix-I','Lazarus Transport Hub Phoenix-II','Lazarus Transport Hub Phoenix-III',
+       'Lazarus Transport Hub Tithonus-I','Lazarus Transport Hub Tithonus-II','Lazarus Transport Hub Tithonus-III'],
+  monox: ['Arid Reach',"Jackson's Swap",'Last Ditch',"Ostler's Claim",'Slowburn Depot','Sunset Mesa',"Yang's Place"],
+  bloom: ['Prospect Depot','Bueno Ravine',"Carver's Ridge",'Frigid Knot',"Narena's Rest","Shepherd's Rest",'Shadowfall',
+          'The Golden Riviera','The Yard','Windfall'],
+  p4: ["Chawla's Beach","Dinger's Depot",'Fallow Field',"Goner's Deal","Sacren's Plot",
+       ...['I','II','III','IV','V','VI','VII','VIII','IX','X'].map(n => 'Farro Data Center ' + n)],
+  ignis: ['Ashland',"Kabir's Post"],
+  vatra: ["Seer's Canyon"],
+  adir: ["Prophet's Peak"],
+  fairo: ['FEO Canyon Depot','YW-2455-WS'],
+  terminus: ['Blackrock Exchange',"Bullock's Reach",'Canard View','Kinder Plots','Last Landings','Rough Landing',
+             "Scarper's Turn",'Stonetree','Supply Gap',"Watcher's Depot"],
+};
+
+// ---- Stanton (source: UEX Corp locations and quantum distances, Dec 2026) ----
+const STANTON_PLACES = [
+  {id:'hurston',   name:'Hurston',   code:'HUR', group:'Hurston'},
+  ...['Aberdeen','Arial','Ita','Magda'].map(m => ({id:m.toLowerCase(), name:m + ' (Hurston moon)', code:'HUR', group:'Hurston'})),
+  {id:'crusader',  name:'Crusader',  code:'CRU', group:'Crusader'},
+  ...['Cellin','Daymar','Yela'].map(m => ({id:m.toLowerCase(), name:m + ' (Crusader moon)', code:'CRU', group:'Crusader'})),
+  {id:'arccorp',   name:'ArcCorp',   code:'ARC', group:'ArcCorp'},
+  ...['Lyria','Wala'].map(m => ({id:m.toLowerCase(), name:m + ' (ArcCorp moon)', code:'ARC', group:'ArcCorp'})),
+  {id:'microtech', name:'microTech', code:'MIC', group:'microTech'},
+  ...['Calliope','Clio','Euterpe'].map(m => ({id:m.toLowerCase(), name:m + ' (microTech moon)', code:'MIC', group:'microTech'})),
+];
+[['Hurston','HUR'],['Crusader','CRU'],['ArcCorp','ARC'],['microTech','MIC']].forEach(([g, pre]) => {
+  for(let k = 1; k <= 5; k++) STANTON_PLACES.push({id:pre + 'L' + k, name:g + ' L' + k, code:pre + 'L' + k, group:g});
+});
+STANTON_PLACES.push({id:'STPYJP', name:'Pyro jump point',  code:'STPYJP', group:'Jump points'},
+                    {id:'STNYJP', name:'Nyx jump point',   code:'STNYJP', group:'Jump points'},
+                    {id:'STTEJP', name:'Terra jump point', code:'STTEJP', group:'Jump points'});
+const STANTON_GROUPS = ['Hurston','Crusader','ArcCorp','microTech','Jump points'];
+const STANTON_STATIONS = {
+  'Everus Harbor':'hurston', 'HUR-L1 Green Glade Station':'HURL1', 'HUR-L2 Faithful Dream Station':'HURL2',
+  'HUR-L3 Thundering Express Station':'HURL3', 'HUR-L4 Melodic Fields Station':'HURL4', 'HUR-L5 High Course Station':'HURL5',
+  'Seraphim Station':'crusader', 'Grim HEX':'yela', 'CRU-L1 Ambitious Dream Station':'CRUL1',
+  'CRU-L4 Shallow Fields Station':'CRUL4', 'CRU-L5 Beautiful Glen Station':'CRUL5',
+  'Baijini Point':'arccorp', 'ARC-L1 Wide Forest Station':'ARCL1', 'ARC-L2 Lively Pathway Station':'ARCL2',
+  'ARC-L3 Modern Express Station':'ARCL3', 'ARC-L4 Faint Glen Station':'ARCL4', 'ARC-L5 Yellow Core Station':'ARCL5',
+  'Port Tressler':'microtech', 'MIC-L1 Shallow Frontier Station':'MICL1', 'INS Jericho':'MICL1', 'MIC-L2 Long Forest Station':'MICL2',
+  'MIC-L3 Endless Odyssey Station':'MICL3', 'MIC-L4 Red Crossroads Station':'MICL4', 'MIC-L5 Modern Icarus Station':'MICL5',
+  'Pyro Gateway':'STPYJP', 'Nyx Gateway':'STNYJP', 'Terra Gateway':'STTEJP',
+};
+// Cities, outposts and distribution / processing centres on each planet or moon
+const STANTON_GROUND = {
+    hurston: ["Cutter's Rig", "Finn's Folly", "HDMS-Edmond", "HDMS-Hadley", "HDMS-Oparei", "HDMS-Pinewood", "HDMS-Stanhope", "HDMS-Thedus", "Lorville", "Ludlow", "Maker's Point", "Picker's Field", "Rappel", "Reclamation & Disposal Orinth", "Sakura Sun Magnolia Workcenter", "Weeping Cove", "Zephyr"],
+    aberdeen: ["HDMS-Anderson", "HDMS-Norgaard", "Klescher Rehabilitation Facility"],
+    arial: ["HDMS-Bezdek", "HDMS-Lathan"],
+    ita: ["HDMS-Ryder", "HDMS-Woodruff"],
+    magda: ["HDMS-Hahn", "HDMS-Perlman"],
+    crusader: ["Orison"],
+    cellin: ["Gallete Family Farms", "Hickes Research", "Private Property", "Terra Mills HydroFarm", "Tram & Myers Mining"],
+    daymar: ["ArcCorp Mining Area 141", "Bountiful Harvest Hydroponics", "Brio's Breaker Yard", "Jumptown", "Kudre Ore", "Nuen Waste Management", "Shubin Mining Facility SCD-1"],
+    yela: ["ArcCorp Mining Area 157", "Benson Mining Outpost", "Deakins Research", "NT-999-XX", "NT-999-XXII"],
+    arccorp: ["Area 18"],
+    lyria: ["Humboldt Mines", "Loveridge Mineral Reserve", "Shubin Mining Facility SAL-2", "Shubin Mining Facility SAL-5", "Shubin Processing Facility SPAL-12", "Shubin Processing Facility SPAL-16", "Shubin Processing Facility SPAL-21", "Shubin Processing Facility SPAL-3", "Shubin Processing Facility SPAL-7", "Shubin Processing Facility SPAL-9", "The Orphanage"],
+    wala: ["ArcCorp Mining Area 045", "ArcCorp Mining Area 048", "ArcCorp Mining Area 056", "ArcCorp Mining Area 061", "ArcCorp Processing Center 115", "ArcCorp Processing Center 123", "Paradise Cove", "Samson & Son's Salvage Center", "Shady Glen"],
+    microtech: ["Astor's Clearing", "Bloodshot Ridge", "Covalex Distribution Center S4DC05", "Dunboro", "Frostbite", "Ghost Hollow", "Greycat Stanton IV Production Complex-A", "Harper's Point", "Microtech Logistics Depot S4LD01", "Microtech Logistics Depot S4LD13", "Moreland Hills", "New Babbage", "Outpost 54", "Raven's Roost", "Rayari Deltana Research Outpost", "Razor's Edge", "Sakura Sun Goldenrod Workcenter", "Shubin Mining Facility SM0-10", "Shubin Mining Facility SM0-13", "Shubin Mining Facility SM0-18", "Shubin Mining Facility SM0-22", "The Necropolis"],
+    calliope: ["Rayari Anvik Research Outpost", "Rayari Kaltag Research Outpost", "Shubin Mining Facility SMCa-6", "Shubin Mining Facility SMCa-8", "Shubin Processing Facility SPMC-10", "Shubin Processing Facility SPMC-11", "Shubin Processing Facility SPMC-14", "Shubin Processing Facility SPMC-3", "Shubin Processing Facility SPMC-5"],
+    clio: ["Rayari Cantwell Research Outpost", "Rayari McGrath Research Outpost"],
+    euterpe: ["Bud's Growery", "Devlin Scrap & Salvage"],
+  };
+const STANTON_GM_CODES = ["ARC", "ARCL1", "ARCL2", "ARCL3", "ARCL4", "ARCL5", "CRU", "CRUL1", "CRUL2", "CRUL3", "CRUL4", "CRUL5", "HUR", "HURL1", "HURL2", "HURL3", "HURL4", "HURL5", "MIC", "MICL1", "MICL2", "MICL3", "MICL4", "MICL5", "STANTON", "STNYJP", "STPYJP", "STTEJP"];
+const STANTON_GM_FLAT = [3,3,57,29,29,42,41,44,25,26,48,23,23,23,38,35,16,59,56,63,44,72,33,29,95,17,37,6,54,28,28,40,38,41,23,24,45,20,21,20,36,33,14,57,54,61,43,69,33,26,92,16,38,60,30,30,45,43,47,27,28,51,26,26,25,41,38,19,62,58,65,45,75,33,32,98,18,36,54,44,18,19,18,46,37,13,41,39,42,19,32,41,53,49,56,52,24,70,29,43,51,79,50,48,46,50,10,42,42,16,18,15,42,23,27,33,30,36,66,59,16,29,95,42,25,26,26,27,41,10,42,35,35,36,27,42,23,72,68,76,16,66,59,29,76,13,65,2,2,38,19,19,32,31,33,7,29,27,57,53,62,35,41,62,19,54,34,70,4,36,18,18,30,29,31,5,27,25,56,52,60,35,41,61,17,56,33,68,40,20,20,34,33,35,9,31,28,59,55,63,34,41,64,21,53,35,72,33,33,7,8,6,32,15,19,35,31,39,57,53,25,19,86,35,33,33,27,26,28,19,32,15,62,58,67,25,57,53,19,72,15,60,29,28,30,15,19,32,41,37,45,53,25,57,19,55,46,66,1,1,26,13,13,38,34,43,51,51,31,13,81,30,39,3,24,12,12,39,35,43,50,50,32,12,80,29,40,27,14,14,38,34,42,52,52,29,14,82,30,38,22,22,51,47,56,38,39,56,13,58,32,64,22,31,26,35,56,38,39,13,73,39,48,51,47,55,39,56,38,13,80,17,45,4,4,87,43,43,43,88,68,51,9,83,41,41,39,86,64,50,91,46,46,48,91,72,53,75,75,43,75,27,80,75,43,48,70,84,43,110,49,10,69,28,51,86,119,53];
+
+/* ---------- Star systems ----------
+   To add Stanton or Nyx data later, fill in places / groups / stations / groundList and (optionally) a Gm distance table. */
+function makeSystem(o){
+  const ground = {};
+  for(const b in o.groundList) o.groundList[b].forEach(n => ground[n] = b);
+  return {...o, ground, known:{...o.stations, ...ground}, gmIdx:Object.fromEntries(o.gmCodes.map((c, i) => [c, i]))};
+}
+const SYSTEMS = {
+  stanton: makeSystem({id:'stanton', name:'Stanton', tagline:'UEE space · corporate-run planets',
+    places:STANTON_PLACES, groups:STANTON_GROUPS, stations:STANTON_STATIONS, groundList:STANTON_GROUND,
+    extElevators:['Everus Harbor', 'Seraphim Station', 'Baijini Point', 'Port Tressler', 'Pyro Gateway', 'Nyx Gateway', 'Terra Gateway'],
+    gmCodes:STANTON_GM_CODES, gmFlat:STANTON_GM_FLAT,
+    distNote:'Stop order minimises total quantum travel using community-measured Stanton distances (UEX Corp). Ground stops are counted at their planet or moon.'}),
+  pyro: makeSystem({id:'pyro', name:'Pyro', tagline:'Unclaimed · lawless frontier',
+    places:PYRO_PLACES, groups:PYRO_GROUPS, stations:PYRO_STATIONS, groundList:PYRO_GROUND, gmCodes:PYRO_GM_CODES, gmFlat:PYRO_GM_FLAT,
+    extElevators:['Checkmate Station', 'Orbituary', 'Ruin Station', 'Gaslight', 'Megumi Refueling', 'Stanton Gateway'],
+    distNote:'Stop order minimises total quantum travel using community-measured Pyro distances (UEX Corp). Ground stops are counted at their planet or moon.'}),
+  nyx: makeSystem({id:'nyx', name:'Nyx', tagline:"People's Alliance · Glaciem Ring",
+    places:[], groups:[], stations:{}, groundList:{}, extElevators:[], gmCodes:[], gmFlat:[], distNote:''}),
+};
+const SYSTEM_ORDER = ['stanton', 'pyro', 'nyx'];
+const DEFAULT_SHIPS = [
+  {id:'raft',  name:'Argo RAFT',  scu:192, maxBox:32},
+  {id:'hullb', name:'MISC Hull B', scu:512, maxBox:32},
+];
+const BOX_SIZES = [32,24,16,8,4,2,1];
+// Cargo grid layouts, only for ships whose layout is known.
+// slot = SCU one bar holds; cell = size of the grid squares drawn inside a bar.
+// Rows run from the hardest-to-reach end (row 0) to the easiest-to-reach end, unless flatAccess is set.
+const GRID_LAYOUTS = {
+  raft: {slot:32, cell:8, barW:150, gridsPerRow:1, far:'Front', near:'Rear · easiest to reach',
+    note:'RAFT: 6 slots of 32 SCU (Ratjack cargo grid guide, patch 4.3.1).',
+    grids:[{name:'Cargo frame', cols:2, rows:3}]},
+  hullb: {slot:64, cell:8, barW:200, shape:'x', flatAccess:true, far:'', near:'',
+    note:'Hull B: 4 identical cargo panels in an X around the hull (upper and lower, angled to port and starboard), seen from behind the ship. Each panel has 2 rows of eight 8 SCU cells running along the ship: 128 SCU per panel, 32 SCU max box.',
+    zones:['upper','upper','lower','lower'],
+    grids:['Upper port','Upper starboard','Lower port','Lower starboard'].map(n => ({name:n, cols:1, rows:2}))},
+};
+const CARGO_COLORS = ['#4ea1ff','#f4b63f','#4cc784','#ef6b5f','#b48cff','#3fd0cf','#f08cc5','#a9b74e','#ff9a3d','#8fa3bf'];
+
+/* ---------- State ---------- */
+const KEY = 'pyro-haul-planner-v1';   // kept so data saved by earlier versions still loads
+const uid = () => Math.random().toString(36).slice(2,9);
+const newPickup = () => ({id:uid(), pickup:''});
+const newDrop = () => ({id:uid(), dropoff:'', material:'', pickups:[newPickup()]});
+const newContract = () => ({id:uid(), name:'', payout:'', scu:'', maxBox:'', drops:[newDrop()]});
+const newWs = () => ({contracts:[newContract()], start:'', customLocs:{}, done:{}, doneHash:''});
+function defaults(){
+  return {system:'pyro', shipId:'raft', ships:JSON.parse(JSON.stringify(DEFAULT_SHIPS)), ws:{}, extOv:{}};
+}
+let S;
+try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY)||'null')||{}); } catch(e){ S = defaults(); }
+// One workspace (contracts, start, your own locations) per star system; ships are shared.
+if(S.contracts){ S.ws.pyro = {contracts:S.contracts, start:S.start || '', customLocs:S.customLocs || {}, done:{}, doneHash:''};
+  delete S.contracts; delete S.start; delete S.customLocs; delete S.done; delete S.doneHash; }
+SYSTEM_ORDER.forEach(id => { if(!S.ws[id]) S.ws[id] = newWs(); });
+if(!SYSTEMS[S.system]) S.system = 'pyro';
+if(!S.extOv) S.extOv = {};
+let SYS = SYSTEMS[S.system], W = S.ws[S.system];
+function setSystem(id){ S.system = id; SYS = SYSTEMS[id]; W = S.ws[id]; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){ /* storage unavailable: keep in memory */ } };
+
+/* ---------- Helpers ---------- */
+const esc = s => String(s??'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = s => String(s||'').trim().toLowerCase();
+const num = v => { const n = parseFloat(String(v).replace(/,/g,'')); return isFinite(n) ? n : 0; };
+const fmt = n => Math.round(n).toLocaleString();
+const ship = () => S.ships.find(s => s.id === S.shipId) || S.ships[0];
+const placeById = id => SYS.places.find(p => p.id === id);
+function gm(a, b){   // distance in Gm between two orbit codes
+  let i = SYS.gmIdx[a], j = SYS.gmIdx[b];
+  if(i === undefined || j === undefined) return null;
+  if(i === j) return 0;
+  if(i > j) [i, j] = [j, i];
+  const n = SYS.gmCodes.length;
+  return SYS.gmFlat[i * n - i * (i + 1) / 2 + (j - i - 1)];
+}
+
+function placeOf(loc){
+  const n = norm(loc); if(!n) return null;
+  for(const k in SYS.known) if(norm(k) === n) return placeById(SYS.known[k]);
+  for(const k in W.customLocs) if(norm(k) === n && W.customLocs[k]) return placeById(W.customLocs[k]);
+  return null;
+}
+function displayLoc(loc){
+  const n = norm(loc);
+  for(const k in SYS.known) if(norm(k) === n) return k;
+  return String(loc||'').trim();
+}
+// How you load/unload at a stop:
+//   ext = station with an external freight elevator, station = station without one (use the hangar),
+//   ground = surface location, unknown = your own location. You can correct stations on each stop.
+const extKey = loc => SYS.id + ':' + norm(loc);
+function stopKind(loc){
+  const k = Object.keys(SYS.known).find(x => norm(x) === norm(loc));
+  if(k && SYS.ground[k] !== undefined) return 'ground';
+  const ov = S.extOv[extKey(loc)];
+  if(ov !== undefined) return ov ? 'ext' : 'station';
+  if(!k) return 'unknown';
+  return (SYS.extElevators || []).some(x => norm(x) === norm(k)) ? 'ext' : 'station';
+}
+// Travel distance in Gm. Places at the same planet/moon count as ~1 Gm apart; unknown places get a rough 40 Gm guess.
+const UNKNOWN_GM = 40;
+function dist(a, b){
+  if(a == null) return 0;
+  if(norm(a) === norm(b)) return 0;
+  const A = placeOf(a), B = placeOf(b);
+  if(!A || !B) return UNKNOWN_GM;
+  if(A.code === B.code) return A.id === B.id ? 0.5 : 1;
+  return gm(A.code, B.code) ?? UNKNOWN_GM;
+}
+// As many of the largest allowed box as possible, then smaller and smaller boxes for the rest.
+function boxList(scu, maxBox){
+  let left = Math.round(scu); const out = [];
+  for(const b of BOX_SIZES){ if(b > maxBox) continue; while(left >= b){ out.push(b); left -= b; } }
+  return out;
+}
+// Boxes you actually picked up at a pickup, as a list of sizes (largest first), or null if not entered.
+function gotList(p){
+  if(!p.got) return null;
+  const out = [];
+  BOX_SIZES.forEach(b => { for(let i = 0; i < (p.got[b] || 0); i++) out.push(b); });
+  return out.length ? out : null;
+}
+function boxText(list){
+  const n = {}; list.forEach(b => n[b] = (n[b] || 0) + 1);
+  return Object.keys(n).map(Number).sort((a,b) => b - a).map(b => n[b] + '×' + b).join(' + ');
+}
+
+// Upgrade data saved by earlier versions
+function migrate(){
+  W.contracts.forEach(c => {
+    if(!c.drops){   // v1: flat lines, payout in full aUEC
+      const byDrop = new Map();
+      (c.lines || []).forEach(l => {
+        const k = norm(l.dropoff);
+        if(!byDrop.has(k)) byDrop.set(k, {id:uid(), dropoff:l.dropoff, pickups:[]});
+        byDrop.get(k).pickups.push({id:l.id, pickup:l.pickup, scu:l.scu});
+      });
+      c.drops = byDrop.size ? [...byDrop.values()] : [newDrop()];
+      delete c.lines;
+      if(num(c.payout) >= 10000) c.payout = String(num(c.payout) / 1000);
+    }
+    if(c.maxBox === undefined) c.maxBox = '';
+    if(c.scu === undefined){   // v2: SCU per pickup -> one total per contract
+      const total = c.drops.reduce((a,d) => a + d.pickups.reduce((b,p) => b + num(p.scu), 0), 0);
+      c.scu = total ? String(total) : '';
+    }
+    c.drops.forEach(d => { if(d.material === undefined) d.material = ''; d.pickups.forEach(p => delete p.scu); });
+  });
+  delete S.trades; delete S.budget; delete S.mode;
+  for(const k in W.customLocs) if(W.customLocs[k] && !placeById(W.customLocs[k])) W.customLocs[k] = '';
+}
+
+/* ---------- Contracts -> cargo legs ---------- */
+// The total SCU is split evenly over every pickup -> dropoff leg that has both places filled in.
+function legsOf(c){
+  const legs = [];
+  c.drops.forEach(d => d.pickups.forEach(p => { if(d.dropoff.trim() && p.pickup.trim()) legs.push({d, p}); }));
+  legs.forEach(l => { l.got = gotList(l.p); if(l.got) l.scu = l.got.reduce((a,b) => a + b, 0); });
+  const est = legs.filter(l => !l.got), n = est.length;
+  const total = Math.max(0, Math.round(num(c.scu)) - legs.reduce((a,l) => a + (l.got ? l.scu : 0), 0));
+  est.forEach((l, i) => l.scu = Math.floor(total / n) + (i < total % n ? 1 : 0));
+  return legs;
+}
+function buildTasks(){
+  const cap = num(ship().scu), tasks = [], warnings = [];
+  const shipMax = num(ship().maxBox) || 32;
+  W.contracts.forEach((c, ci) => {
+    const cname = c.name.trim() || `Contract ${ci+1}`;
+    const maxBox = Math.min(num(c.maxBox) || shipMax, shipMax);
+    const legs = legsOf(c);
+    if(legs.length && num(c.scu) <= 0 && !legs.some(l => l.got)) warnings.push(`${cname} has no total SCU yet.`);
+    const gotSum = legs.reduce((a,l) => a + (l.got ? l.scu : 0), 0);
+    if(gotSum > num(c.scu) && num(c.scu) > 0) warnings.push(`${cname}: the boxes you entered add up to ${fmt(gotSum)} SCU, more than the contract's ${fmt(num(c.scu))} SCU total.`);
+    legs.forEach(({d, p, scu, got}) => {
+      if(scu <= 0) return;
+      const t = {id:p.id, pid:p.id, cid:c.id, did:d.id, got, group:cname, contract:cname, maxBox, pickup:p.pickup, dropoff:d.dropoff, scu, material:(d.material||'').trim(),
+                 label:`${cname}: ${displayLoc(p.pickup)} → ${displayLoc(d.dropoff)}`};
+      if(norm(t.pickup) === norm(t.dropoff)){ warnings.push(`${t.label} has the same pickup and dropoff, so it was skipped.`); return; }
+      if(cap > 0 && t.scu > cap){
+        const parts = Math.ceil(t.scu / cap);
+        warnings.push(`${t.label}: ${fmt(t.scu)} SCU is more than the ${fmt(cap)} SCU the ship holds, so it is split into ${parts} trips.`);
+        if(got){   // share the real boxes out over the trips, filling each trip in turn
+          const trips = []; let cur = [], sum = 0;
+          got.forEach(b => { if(sum + b > cap && cur.length){ trips.push(cur); cur = []; sum = 0; } cur.push(b); sum += b; });
+          trips.push(cur);
+          trips.forEach((bx, i) => tasks.push({...t, id:t.id + '_' + (i+1), boxes:bx, scu:bx.reduce((a,b) => a + b, 0), group:`${cname} (trip ${i+1}/${trips.length})`}));
+        } else {
+          let left = t.scu;
+          for(let i = 1; i <= parts; i++){ const s = Math.min(cap, left); left -= s;
+            tasks.push({...t, id:t.id + '_' + i, scu:s, group:`${cname} (trip ${i}/${parts})`}); }
+        }
+      } else { if(got) t.boxes = got; tasks.push(t); }
+    });
+  });
+  tasks.forEach(t => { if(!t.boxes) t.boxes = boxList(t.scu, t.maxBox); });
+  return {tasks, warnings, cap};
+}
+
+/* ---------- Route planner ---------- */
+// At each stop: drop off everything bound here, then pick up whatever is waiting here and fits.
+function visit(L, pending, onboard, load, cap, byId){
+  const delivered = [], picked = [];
+  const ob = new Set(onboard), pd = new Set(pending);
+  for(const id of onboard){ const t = byId[id]; if(norm(t.dropoff) === norm(L)){ delivered.push(id); ob.delete(id); load -= t.scu; } }
+  const here = [...pending].filter(id => norm(byId[id].pickup) === norm(L)).sort((a,b) => byId[b].scu - byId[a].scu);
+  for(const id of here){ const t = byId[id]; if(load + t.scu <= cap + 1e-9){ picked.push(id); pd.delete(id); ob.add(id); load += t.scu; } }
+  return {delivered, picked, pending:pd, onboard:ob, load};
+}
+function candidates(pending, onboard, load, cap, byId){
+  const locs = new Map();
+  for(const id of onboard) locs.set(norm(byId[id].dropoff), byId[id].dropoff);
+  const free = cap - load;
+  for(const id of pending){ const t = byId[id]; if(t.scu <= free + 1e-9 || locs.has(norm(t.pickup))) locs.set(norm(t.pickup), t.pickup); }
+  if(!locs.size) for(const id of pending) locs.set(norm(byId[id].pickup), byId[id].pickup);
+  return [...locs.values()];
+}
+const STOP_COST = 2;   // a small cost per stop (landing, loading), so fewer stops win ties
+function planRoute(tasks, cap, start){
+  const byId = {}; tasks.forEach(t => byId[t.id] = t);
+  if(!tasks.length) return [];
+  const startLoc = start && start.trim() ? start : null;
+  let best = Infinity, bestPath = null, nodes = 0;
+  const LIMIT = 250000;
+  // Every remaining pickup/dropoff place still has to be reached, so the furthest one is a safe lower bound.
+  function bound(loc, pending, onboard){
+    let m = 0;
+    for(const id of pending){ m = Math.max(m, dist(loc, byId[id].pickup), dist(loc, byId[id].dropoff)); }
+    for(const id of onboard) m = Math.max(m, dist(loc, byId[id].dropoff));
+    return m;
+  }
+  function dfs(loc, pending, onboard, load, cost, path){
+    if(!pending.size && !onboard.size){ if(cost < best){ best = cost; bestPath = path; } return; }
+    if(cost + bound(loc, pending, onboard) >= best) return;
+    if(++nodes > LIMIT && bestPath) return;
+    const cands = candidates(pending, onboard, load, cap, byId).sort((a,b) => dist(loc,a) - dist(loc,b));
+    for(const L of cands){
+      const r = visit(L, pending, onboard, load, cap, byId);
+      if(!r.delivered.length && !r.picked.length) continue;
+      dfs(L, r.pending, r.onboard, r.load, cost + dist(loc, L) + STOP_COST,
+          path.concat([{loc:L, delivered:r.delivered, picked:r.picked, load:r.load}]));
+      if(nodes > LIMIT && bestPath) return;
+    }
+  }
+  dfs(startLoc, new Set(tasks.map(t => t.id)), new Set(), 0, 0, []);
+  return bestPath || [];
+}
+// Where to put each newly loaded item, based on when it comes off relative to the rest of the hold.
+function placements(path){
+  const offAt = {};
+  path.forEach((s, i) => s.delivered.forEach(id => offAt[id] = i));
+  const onboard = new Set();
+  return path.map(s => {
+    s.delivered.forEach(id => onboard.delete(id));
+    s.picked.forEach(id => onboard.add(id));
+    const res = {};
+    for(const id of s.picked){
+      const mine = offAt[id];
+      let earlier = false, later = false;
+      for(const o of onboard){ if(o === id) continue; if(offAt[o] < mine) earlier = true; if(offAt[o] > mine) later = true; }
+      res[id] = !earlier && !later ? 'any' : !earlier ? 'front' : !later ? 'back' : 'mid';
+    }
+    const order = [...s.picked].sort((a,b) => offAt[b] - offAt[a]);
+    return {res, order, offAt};
+  });
+}
+
+/* ---------- Rendering: form ---------- */
+function field(lbl, attrs, cls=''){ return `<div class="${cls}"><label>${lbl}</label><input ${attrs}></div>`; }
+
+// Location field: a text box that opens a filterable list grouped by stations / ground / your own places.
+function locPicker(lbl, attrs, key, value, placeholder){
+  return `<div><label>${lbl}</label><div class="combo">
+    <input ${attrs} data-combo="${key}" value="${esc(displayLoc(value))}" placeholder="${esc(placeholder)}"
+      autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list">
+    <div class="combo-list" hidden></div></div></div>`;
+}
+function locSections(){
+  const secs = [];
+  SYS.groups.forEach(g => { const n = Object.keys(SYS.stations).filter(k => placeById(SYS.stations[k]).group === g).sort();
+    if(n.length) secs.push({title:'Stations · ' + g, names:n, sub:true}); });
+  SYS.places.forEach(p => { const n = Object.keys(SYS.ground).filter(k => SYS.ground[k] === p.id).sort();
+    if(n.length) secs.push({title:'Ground · ' + p.name, names:n}); });
+  const mine = Object.keys(W.customLocs).sort();
+  if(mine.length) secs.push({title:'Your locations', names:mine, sub:true});
+  return secs;
+}
+let combo = {el:null, items:[], idx:-1};
+function openCombo(el, filter){
+  const list = el.parentNode.querySelector('.combo-list');
+  const words = filter ? norm(el.value).split(/\s+/).filter(Boolean) : [];
+  const items = []; let h = '';
+  locSections().forEach(sec => {
+    const hits = sec.names.filter(n => { const hay = (n + ' ' + sec.title + ' ' + (placeOf(n)?.name || '')).toLowerCase(); return words.every(w => hay.includes(w)); });
+    if(!hits.length) return;
+    h += `<div class="combo-sec">${esc(sec.title)}</div>`;
+    hits.forEach(n => { const pl = sec.sub && placeOf(n);
+      h += `<div class="combo-opt" data-i="${items.length}">${esc(n)}${pl ? `<span class="where">${esc(pl.name)}</span>` : ''}</div>`; items.push(n); });
+  });
+  if(!items.length && !el.value.trim() && !locSections().length) h = `<div class="combo-empty">No ${esc(SYS.name)} locations built in yet. Type a name to add one.</div>`;
+  else if(!items.length) h = el.value.trim() ? `<div class="combo-empty">No match. Press Enter or tap away to use “${esc(el.value.trim())}” as a new location.</div>` : '';
+  combo = {el, items, idx: words.length && items.length ? 0 : -1};
+  list.innerHTML = h; list.hidden = !h;
+  highlight();
+}
+function highlight(){
+  if(!combo.el) return;
+  combo.el.parentNode.querySelectorAll('.combo-opt').forEach(o => o.classList.toggle('on', +o.dataset.i === combo.idx));
+  combo.el.parentNode.querySelector('.combo-opt.on')?.scrollIntoView({block:'nearest'});
+}
+function closeCombo(el){ const l = el.parentNode.querySelector('.combo-list'); if(l){ l.hidden = true; l.innerHTML = ''; } if(combo.el === el) combo = {el:null, items:[], idx:-1}; }
+function commitCombo(el){
+  const v = el.value.trim();
+  let name = '';
+  if(v){
+    name = Object.keys(SYS.known).find(k => norm(k) === norm(v)) || Object.keys(W.customLocs).find(k => norm(k) === norm(v)) || v;
+    if(!(name in SYS.known) && !(name in W.customLocs)) W.customLocs[name] = '';
+  }
+  el.value = name;
+  setField(el.dataset, name); save(); renderResults(); updateHints();
+}
+function chooseCombo(el, name){ el.value = name; closeCombo(el); el.blur(); }
+
+function renderForm(){
+  const sh = ship();
+  let h = `<div class="card"><h2>Ship</h2>
+      <div class="row g2">
+        <div><label>Ship</label><select data-act="ship">${S.ships.map(s => `<option value="${s.id}" ${s.id===sh.id?'selected':''}>${esc(s.name)} — ${fmt(num(s.scu))} SCU</option>`).join('')}</select></div>
+        ${locPicker('Starting location (optional)', `data-k="start"`, 'start', W.start, 'Where you are now')}
+      </div>
+      ${GRID_LAYOUTS[sh.id] ? `<label class="toggle"><input type="checkbox" data-act="showgrid" ${S.showGrid !== false ? 'checked' : ''}> Show cargo grid after each stop</label>` : ''}
+      <details><summary>Edit ships / add another ship</summary>
+        ${S.ships.map(s => `<div class="row" style="grid-template-columns:1.4fr .8fr .8fr auto;margin-bottom:6px">
+          ${field('Name', `data-ship="${s.id}" data-f="name" value="${esc(s.name)}"`)}
+          ${field('Capacity SCU', `type="number" inputmode="numeric" data-ship="${s.id}" data-f="scu" value="${esc(s.scu)}"`)}
+          ${field('Max box SCU', `type="number" inputmode="numeric" data-ship="${s.id}" data-f="maxBox" value="${esc(s.maxBox)}"`)}
+          <button class="x" data-act="delship" data-id="${s.id}" ${S.ships.length<2?'disabled':''} title="Remove ship">✕</button>
+        </div>`).join('')}
+        <div class="flex"><button data-act="addship">+ Add ship</button><button class="ghost" data-act="resetships">Reset to defaults</button></div>
+        <p class="small muted">Capacities change between patches. If the game shows something different, fix it here.</p>
+      </details>
+    </div>
+    <div class="card"><h2>Contracts</h2>
+    ${SYS.places.length ? '' : `<div class="warn">No ${esc(SYS.name)} locations are built in yet. Type any location name and it's saved for ${esc(SYS.name)}. The stop order can't use real distances here until ${esc(SYS.name)} data is added.</div>`}`;
+
+  W.contracts.forEach((c, ci) => {
+    h += `<div class="sub">
+      <div class="row head">
+        ${field('Contract name', `data-c="${c.id}" data-f="name" value="${esc(c.name)}" placeholder="Contract ${ci+1}"`, 'name')}
+        ${field('Total SCU', `type="number" inputmode="numeric" data-c="${c.id}" data-f="scu" value="${esc(c.scu)}"`)}
+        ${field('Payout (k aUEC)', `type="number" inputmode="decimal" data-c="${c.id}" data-f="payout" value="${esc(c.payout)}" placeholder="750 = 750k"`)}
+        <div><label>Max box (SCU)</label><select data-c="${c.id}" data-f="maxBox">
+          <option value="">Ship max (${num(sh.maxBox) || 32})</option>
+          ${BOX_SIZES.filter(b => b <= (num(sh.maxBox) || 32)).map(b => `<option value="${b}" ${String(c.maxBox) === String(b) ? 'selected' : ''}>${b}</option>`).join('')}
+        </select></div>
+        <button class="x" data-act="delcontract" data-id="${c.id}" title="Remove contract">✕</button>
+      </div>
+      ${c.drops.map((d, di) => `<div class="drop">
+        <div class="row droprow">
+          ${locPicker(`Dropoff ${c.drops.length > 1 ? di+1 : ''}`, `data-c="${c.id}" data-d="${d.id}" data-f="dropoff"`, 'd:' + d.id, d.dropoff, 'Type or choose dropoff…')}
+          ${field('Material (optional)', `data-c="${c.id}" data-d="${d.id}" data-f="material" value="${esc(d.material)}" placeholder="e.g. Scrap"`)}
+          <button class="x" data-act="deldrop" data-c="${c.id}" data-id="${d.id}" title="Remove dropoff">✕</button>
+        </div>
+        ${d.pickups.map(p => `<div class="row pick">
+          ${locPicker('Pickup from', `data-c="${c.id}" data-d="${d.id}" data-p="${p.id}" data-f="pickup"`, 'p:' + p.id, p.pickup, 'Type or choose pickup…')}
+          <div class="hint" data-hint="${p.id}"></div>
+          <button class="x" data-act="delpick" data-c="${c.id}" data-d="${d.id}" data-id="${p.id}" title="Remove pickup">✕</button>
+        </div>`).join('')}
+        <button class="ghost small" style="margin-left:12px" data-act="addpick" data-c="${c.id}" data-d="${d.id}">+ Add pickup for this dropoff</button>
+      </div>`).join('')}
+      <button data-act="adddrop" data-c="${c.id}">+ Add dropoff</button>
+    </div>`;
+  });
+  h += `<p class="small muted">The total SCU is split evenly across every pickup → dropoff pair. The ≈ figure next to each pickup is that share.</p>
+    <div class="flex"><button class="primary" data-act="addcontract">+ Add contract</button><span class="spacer"></span><button class="ghost" data-act="clear">Clear all</button></div></div>`;
+  document.getElementById('form').innerHTML = h;
+  updateHints();
+}
+function updateHints(){
+  W.contracts.forEach(c => {
+    const legs = legsOf(c), byP = {};
+    legs.forEach(l => byP[l.p.id] = l.scu);
+    c.drops.forEach(d => d.pickups.forEach(p => {
+      const el = document.querySelector(`[data-hint="${p.id}"]`);
+      if(el) el.textContent = byP[p.id] ? (p.got ? `✓ ${fmt(byP[p.id])} SCU picked up` : `≈ ${fmt(byP[p.id])} SCU`) : '';
+    }));
+  });
+}
+
+/* ---------- Cargo grid ---------- */
+function layoutBays(L){
+  const bays = [];
+  L.grids.forEach((g, gi) => { for(let r = 0; r < g.rows; r++) for(let c = 0; c < g.cols; c++) bays.push({g:gi, r, c, access:L.flatAccess ? 0 : r, zone:L.zones ? L.zones[gi] : null, boxes:[]}); });
+  return bays;
+}
+// Each bar is a row of SCU units. Boxes of 8 SCU and up take whole 8 SCU cells; 4, 2 and 1 SCU boxes
+// share a cell (they stack), aligned to their own size. Small boxes go into partly used cells first.
+function bayOcc(b, slot){ const a = new Array(slot).fill(false); b.boxes.forEach(x => { for(let i = 0; i < x.size; i++) a[x.pos + i] = true; }); return a; }
+function findPos(b, size, L){
+  const a = bayOcc(b, L.slot), align = size >= L.cell ? L.cell : size, cands = [];
+  for(let p = 0; p + size <= L.slot; p += align) if(a.slice(p, p + size).every(v => !v)) cands.push(p);
+  if(!cands.length) return -1;
+  if(size < L.cell){
+    const partial = cands.find(p => { const c0 = Math.floor(p / L.cell) * L.cell; return a.slice(c0, c0 + L.cell).some(v => v); });
+    if(partial !== undefined) return partial;
+  }
+  return cands[0];
+}
+// Put boxes (already sorted: comes-off-last first) into the hardest-to-reach slots first,
+// keeping a contract leg's boxes together where possible. Returns false if something doesn't fit.
+function packInto(bays, boxes, L){
+  for(const box of boxes){
+    const fits = bays.map(b => ({b, p:findPos(b, box.size, L)})).filter(x => x.p >= 0);
+    if(!fits.length) return false;
+    const zoned = box.zone ? fits.filter(x => x.b.zone === box.zone) : [];
+    const pool = zoned.length ? zoned : fits;
+    const same = pool.filter(x => x.b.boxes.some(y => y.task === box.task));
+    const pick = (same.length ? same : pool).sort((x, y) => x.b.access - y.b.access || x.b.g - y.b.g || x.b.r - y.b.r || x.b.c - y.b.c)[0];
+    box.pos = pick.p; pick.b.boxes.push(box);
+  }
+  return true;
+}
+// The hold after each stop: unload what's delivered, then load new boxes without moving the rest.
+// If the new boxes don't fit around the old ones, everything is repacked (a reshuffle).
+// Hull B: the upper panels are easy to reach from an external freight elevator but hard from the ground
+// or a hangar floor, so cargo loaded at an external elevator goes up top, everything else low down.
+function zoneOf(t){
+  const up = stopKind(t.pickup) === 'ext' && stopKind(t.dropoff) === 'ext';
+  return up ? 'upper' : 'lower';
+}
+function simulateGrid(path, byId, offAt, L){
+  let bays = layoutBays(L);
+  return path.map(s => {
+    const gone = new Set(s.delivered);
+    bays.forEach(b => { b.boxes = b.boxes.filter(x => !gone.has(x.task)); b.boxes.forEach(x => x.isNew = false); });
+    const incoming = [];
+    s.picked.forEach(id => byId[id].boxes.forEach(size => incoming.push({size, task:id, off:offAt[id], isNew:true, zone:L.zones ? zoneOf(byId[id]) : null})));
+    const order = (a, b) => b.off - a.off || b.size - a.size;
+    incoming.sort(order);
+    let reshuffle = false, overflow = false;
+    const trial = bays.map(b => ({...b, boxes:[...b.boxes]}));
+    if(packInto(trial, incoming, L)) bays = trial;
+    else {
+      reshuffle = true;
+      const everything = bays.flatMap(b => b.boxes).concat(incoming).sort(order);
+      bays = layoutBays(L);
+      if(!packInto(bays, everything, L)) overflow = true;
+    }
+    return {bays:bays.map(b => ({...b, boxes:b.boxes.map(x => ({...x}))})), reshuffle, overflow};
+  });
+}
+function drawGrid(snap, L, colorOf, byId){
+  const BW = L.barW || 150, BH = 30, GAP = 6, HEAD = 18, FOOT = L.near ? 18 : 4;
+  const blocks = L.grids.map(g => ({w:g.cols * BW + (g.cols - 1) * GAP, h:HEAD + g.rows * BH + (g.rows - 1) * GAP + FOOT}));
+  let pos, W, H, extra = '';
+  if(L.shape === 'x'){
+    // Seen from behind: upper/lower panels angled out to port (left) and starboard (right), hull in the middle
+    const b = blocks[0], G = 10, HW = 56;
+    W = 2 * b.w + HW + 2 * G; H = 2 * b.h + G;
+    pos = [[0, 0], [b.w + HW + 2 * G, 0], [0, b.h + G], [b.w + HW + 2 * G, b.h + G]];
+    const cx = W / 2, cy = H / 2 + 6, r = 11, arm = 24;
+    extra = [[-1,-1],[1,-1],[-1,1],[1,1]].map(([dx, dy]) =>
+        `<line x1="${cx + dx * r * .7}" y1="${cy + dy * r * .7}" x2="${cx + dx * arm}" y2="${cy + dy * arm}" class="blade"/>`).join('')
+      + `<circle cx="${cx}" cy="${cy}" r="${r}" class="hull"/>
+      <text x="${cx}" y="${cy + 3.5}" text-anchor="middle" class="g-end" style="font-size:8px">HULL</text>
+      <text x="${cx}" y="${cy - arm - 10}" text-anchor="middle" class="g-end">rear view</text>`;
+  } else {
+    const per = L.gridsPerRow || 1, colW = Math.max(...blocks.map(b => b.w)), rowH = Math.max(...blocks.map(b => b.h));
+    pos = blocks.map((b, i) => [(i % per) * (colW + 22), Math.floor(i / per) * (rowH + 8)]);
+    W = per * colW + (per - 1) * 22; H = Math.ceil(blocks.length / per) * (rowH + 8) - 8;
+  }
+  let svg = `<svg class="grid" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cargo grid">${extra}`;
+  L.grids.forEach((g, gi) => {
+    const [ox, oy] = pos[gi], bw = blocks[gi].w;
+    svg += `<text x="${ox}" y="${oy + 12}" class="g-name">${esc(g.name)}</text>`;
+    if(L.far) svg += `<text x="${ox + bw}" y="${oy + 12}" class="g-end" text-anchor="end">▲ ${esc(L.far)}</text>`;
+    if(L.near) svg += `<text x="${ox + bw}" y="${oy + blocks[gi].h - 4}" class="g-end" text-anchor="end">▼ ${esc(L.near)}</text>`;
+    snap.bays.filter(b => b.g === gi).forEach(b => {
+      const x = ox + b.c * (BW + GAP), y = oy + HEAD + b.r * (BH + GAP);
+      svg += `<rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="4" class="slot"/>`;
+      for(let k = L.cell; k < L.slot; k += L.cell) svg += `<line x1="${x + k / L.slot * BW}" y1="${y + 3}" x2="${x + k / L.slot * BW}" y2="${y + BH - 3}" class="tick"/>`;
+      const u = BW / L.slot;   // width of 1 SCU along the bar
+      b.boxes.forEach(box => {
+        const t = byId[box.task];
+        // A 1 SCU box is half of a 2 SCU column (top or bottom); everything else spans the full bar height.
+        const one = box.size === 1;
+        const bx = x + (one ? box.pos - box.pos % 2 : box.pos) * u, w = (one ? 2 : box.size) * u;
+        const by = one ? y + (box.pos % 2) * BH / 2 : y, bh = one ? BH / 2 : BH;
+        const pad = w > 6 ? 1 : 0.4;
+        svg += `<rect x="${bx + pad}" y="${by + pad}" width="${Math.max(w - 2 * pad, .6)}" height="${bh - 2 * pad}" rx="${w > 8 ? 3 : 1}" fill="${colorOf(t)}" class="${box.isNew ? 'box new' : 'box'}"><title>${box.size} SCU → stop ${box.off + 1} (${esc(displayLoc(t.dropoff))})</title></rect>`;
+        if(w >= 14) svg += `<text x="${bx + w / 2}" y="${y + BH / 2 + 4}" text-anchor="middle" class="b-lbl"${w < 24 ? ' style="font-size:9px"' : ''}>${box.size}</text>`;
+      });
+    });
+  });
+  return svg + `</svg>`;
+}
+
+/* ---------- Rendering: results ---------- */
+function renderResults(){
+  const sh = ship(), {tasks, warnings, cap} = buildTasks();
+  const byId = {}; tasks.forEach(t => byId[t.id] = t);
+  const path = planRoute(tasks, cap, W.start);
+  const pl = placements(path);
+  const L = GRID_LAYOUTS[sh.id];
+  // Colour = dropoff location, numbered in the order you reach them
+  const dropOrder = [];
+  path.forEach(st => { if(st.delivered.length && !dropOrder.includes(norm(st.loc))) dropOrder.push(norm(st.loc)); });
+  const colorOf = t => CARGO_COLORS[Math.max(0, dropOrder.indexOf(norm(t.dropoff))) % CARGO_COLORS.length];
+  const snaps = L && path.length ? simulateGrid(path, byId, pl[0].offAt, L) : null;
+  const hash = JSON.stringify([W.start, path.map(st => [norm(st.loc), [...st.picked].sort(), [...st.delivered].sort()])]);
+  if(hash !== W.doneHash){ W.doneHash = hash; W.done = {}; save(); }
+
+  const used = new Map();
+  tasks.forEach(t => [t.pickup, t.dropoff].forEach(l => { if(l.trim()) used.set(norm(l), l.trim()); }));
+  if(W.start.trim()) used.set(norm(W.start), W.start.trim());
+  const unknown = [...used.values()].filter(l => !Object.keys(SYS.known).some(k => norm(k) === norm(l)));
+
+  let h = `<div class="card"><h2>Route plan</h2>`;
+  if(!tasks.length){
+    h += `<p class="muted">Add a contract with a total SCU, a dropoff and at least one pickup to see your route.</p>`;
+    warnings.forEach(w => h += `<div class="warn">${esc(w)}</div>`);
+    document.getElementById('results').innerHTML = h + `</div>`; return;
+  }
+  const peak = Math.max(0, ...path.map(s => s.load));
+  let travel = 0; path.forEach((s, i) => travel += dist(i === 0 ? (W.start.trim() ? W.start : null) : path[i-1].loc, s.loc));
+  const totalScu = tasks.reduce((a,t) => a + t.scu, 0);
+  const pay = W.contracts.reduce((a,c) => a + (legsOf(c).length ? num(c.payout) * 1000 : 0), 0);
+  h += `<div class="stat">
+      <div><span>Stops</span><b>${path.length}</b></div>
+      <div><span>Travel</span><b>≈ ${fmt(travel)} Gm</b></div>
+      <div><span>Total cargo</span><b>${fmt(totalScu)} SCU</b></div>
+      <div><span>Fullest hold</span><b>${fmt(peak)} / ${fmt(cap)}</b></div>
+      <div><span>Payout</span><b class="money">${fmt(pay)}</b></div>
+      ${totalScu ? `<div><span>aUEC / SCU</span><b>${fmt(pay/totalScu)}</b></div>` : ''}
+    </div>`;
+  warnings.forEach(w => h += `<div class="warn">${esc(w)}</div>`);
+
+  if(unknown.length && SYS.places.length){
+    h += `<div class="warn"><b>Where are these?</b> Pick the planet, moon or Lagrange point for each place I don't know yet. Until you do, the route has to guess its distances.
+      ${unknown.map(l => `<div class="row g2" style="margin-top:6px;align-items:center"><div>${esc(l)}</div>
+        <select data-act="locbody" data-loc="${esc(l)}"><option value="">Not sure</option>${SYS.groups.map(g => `<optgroup label="${esc(g)}">${SYS.places.filter(p => p.group === g).map(p => `<option value="${p.id}" ${W.customLocs[l]===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>`).join('')}
+    </div>`;
+  }
+  if(L){
+    const chips = [];
+    path.forEach((st, i) => { if(st.delivered.length && !chips.some(c => c.k === norm(st.loc))) chips.push({k:norm(st.loc), t:byId[st.delivered[0]], i}); });
+    h += `<div class="chips"><b style="font-weight:600">${S.showGrid !== false ? 'Grid colours' : 'Colours'} = dropoff:</b>${chips.map(c => `<span><i style="background:${colorOf(c.t)}"></i>Stop ${c.i + 1} · ${esc(displayLoc(c.t.dropoff))}</span>`).join('')}</div>`;
+    if(L.slot * L.grids.reduce((a, g) => a + g.rows * g.cols, 0) !== num(sh.scu))
+      h += `<div class="warn">The cargo grid drawing assumes the standard ${fmt(L.slot * L.grids.reduce((a, g) => a + g.rows * g.cols, 0))} SCU layout, but this ship is set to ${fmt(num(sh.scu))} SCU.</div>`;
+  } else {
+    h += `<p class="small muted">The cargo grid view is only available for the RAFT and Hull B.</p>`;
+  }
+  h += `<p class="legend">Loading key: <span class="p-back">■ Back</span> = goes in first, comes off last · <span class="p-mid">■ Middle</span> · <span class="p-front">■ Front</span> = easiest to reach, comes off soonest</p>`;
+
+  path.forEach((s, i) => {
+    const b = placeOf(s.loc), done = !!W.done[i];
+    const hop = i === 0 && !W.start.trim() ? null : dist(i === 0 ? W.start : path[i-1].loc, s.loc);
+    h += `<div class="stop ${done?'done':''}"><div class="stop-h">
+        <div class="num">${i+1}</div>
+        <div style="flex:1"><div class="loc">${esc(displayLoc(s.loc))}</div><div class="small muted">${b ? esc(b.name) : 'Location not set'}${hop === null ? ' · start here' : ` · ${hop < 2 ? 'same area' : '≈ ' + fmt(hop) + ' Gm from last stop'}`}</div></div>
+        <input type="checkbox" data-act="done" data-i="${i}" ${done?'checked':''} title="Mark stop done">
+      </div><div class="stop-b">`;
+    const kind = stopKind(s.loc);
+    const kt = {ext:'🛗 External freight elevator: park beside it and tractor-beam the cargo', station:'No external freight elevator: load in the hangar',
+                ground:'⛰ Ground location: land and load beside the ship', unknown:'External freight elevator: not known'}[kind];
+    h += `<div class="extinfo ext-${kind}">${kt}${kind === 'ground' ? '' : ` <button class="linkbtn" data-act="extov" data-loc="${esc(s.loc)}" data-v="${kind === 'ext' ? 0 : 1}">${kind === 'ext' ? 'Not right? Mark as no elevator' : 'Has one? Mark it'}</button>`}</div>`;
+    // One unload line per contract + material, however many pickups it came from
+    const unloads = new Map();
+    s.delivered.forEach(id => { const t = byId[id], k = t.contract + '\u0000' + norm(t.material);
+      if(!unloads.has(k)) unloads.set(k, {contract:t.contract, material:t.material, scu:0});
+      unloads.get(k).scu += t.scu; });
+    unloads.forEach(u => {
+      h += `<div class="act"><span class="tag un" style="background:${colorOf(byId[s.delivered[0]])};color:#0b0b0b">UNLOAD</span><div><b>≈ ${fmt(u.scu)} SCU</b>${u.material ? ' ' + esc(u.material) : ''}<div class="small muted">${esc(u.contract)}</div></div></div>`; });
+    pl[i].order.forEach((id, k) => { const t = byId[id], p = pl[i].res[id];
+      const ptxt = {front:'Front: easy to reach, it comes off next', back:'Back: load it first, it comes off last', mid:'Middle: between the other cargo', any:'Anywhere: everything aboard comes off at the same stop'}[p];
+      const cls = {front:'p-front', back:'p-back', mid:'p-mid', any:'p-any'}[p];
+      h += `<div class="act"><span class="tag ld" style="background:${colorOf(t)};color:#0b0b0b">LOAD ${pl[i].order.length>1 ? '#'+(k+1) : ''}</span><div style="flex:1"><b>${t.got ? '' : '≈ '}${fmt(t.scu)} SCU</b> ${t.material ? esc(t.material) + ' ' : ''}→ stop ${pl[i].offAt[id]+1} (${esc(displayLoc(t.dropoff))})
+        <div class="small muted">${esc(t.group)} · boxes: ${boxText(t.boxes)} ${t.got ? '<span class="gotok">✓ entered</span>' : '<span class="muted">(estimate)</span>'}</div>
+        ${L && L.zones ? (zoneOf(t) === 'upper'
+            ? `<div class="place p-front">Upper panels: both ends have an external freight elevator</div>`
+            : `<div class="place p-back">Lower panels: ${stopKind(t.pickup) === 'ext' ? 'it comes off at a stop without an external elevator' : 'loaded without an external elevator'}, so keep it reachable</div>`)
+          : `<div class="place ${cls}">${ptxt}</div>`}${gotEditor(t, tasks)}</div></div>`; });
+    const pct = cap ? Math.min(100, s.load/cap*100) : 0;
+    h += `<div class="small muted" style="margin-top:6px">In the hold when you leave: ≈ ${fmt(s.load)} / ${fmt(cap)} SCU</div><div class="bar"><i style="width:${pct}%"></i></div>`;
+    if(snaps && S.showGrid !== false){
+      const sn = snaps[i];
+      if(sn.overflow) h += `<div class="warn">These boxes don't fit the grid as split. Try a smaller max box size for one of the contracts.</div>`;
+      else if(sn.reshuffle) h += `<div class="warn">The new boxes don't fit around the cargo already aboard, so the hold below is rearranged. Move boxes before loading.</div>`;
+      h += `<details class="hold" ${done ? '' : 'open'}><summary>Cargo grid after this stop (colour = dropoff, number = box size in SCU, white outline = just loaded)</summary>${drawGrid(sn, L, colorOf, byId)}</details>`;
+    }
+    h += `</div></div>`;
+  });
+  if(L && S.showGrid !== false) h += `<p class="small muted">${esc(L.note)} Boxes are split using each contract's max box size, largest first. Each 8 SCU cell is drawn as 2 × 4 one-SCU squares, so 4, 2 and 1 SCU boxes show as half-cells, quarter-cells and single squares.</p>`;
+  h += `<p class="small muted">External freight elevators: from UEX Corp's station data and community reports from patches 4.4 to 4.8. Tap "Mark" on a stop if the game shows otherwise; it's remembered. SCU per pickup is an even-split estimate until you enter the boxes you actually picked up. ${SYS.distNote || `No distance data for ${esc(SYS.name)} yet, so the stop order only avoids extra stops and keeps pickups before dropoffs.`}</p></div>`;
+  document.getElementById('results').innerHTML = h;
+}
+
+/* ---------- Boxes actually picked up ---------- */
+let openGot = null;   // pickup whose box editor is open
+function gotEditor(t, tasks){
+  if(t.id !== t.pid && !t.id.endsWith('_1')) return '';   // one editor per pickup, on its first trip
+  const c = W.contracts.find(x => x.id === t.cid), p = c?.drops.find(x => x.id === t.did)?.pickups.find(x => x.id === t.pid);
+  if(!p) return '';
+  const a = `data-c="${t.cid}" data-d="${t.did}" data-p="${t.pid}"`;
+  if(openGot !== t.pid)
+    return `<button class="ghost small gotbtn" data-act="gotopen" ${a}>${p.got ? 'Edit boxes picked up' : 'Enter boxes picked up'}</button>`;
+  const shipMax = num(ship().maxBox) || 32;
+  const counts = p.got || {};
+  if(!p.got) gotEstimate(t.pid, tasks).forEach(b => counts[b] = (counts[b] || 0) + 1);
+  const total = BOX_SIZES.reduce((s, b) => s + b * (counts[b] || 0), 0);
+  return `<div class="goted"><div class="small muted">How many of each box did you pick up here?${p.got ? '' : ' (starting from the estimate)'}</div>
+    <div class="gotrow">${BOX_SIZES.filter(b => b <= shipMax).map(b => `<div class="gotc"><span>${b} SCU</span>
+      <div class="flex"><button data-act="got" data-v="-1" data-s="${b}" ${a} ${counts[b] ? '' : 'disabled'}>−</button><b>${counts[b] || 0}</b><button data-act="got" data-v="1" data-s="${b}" ${a}>+</button></div></div>`).join('')}</div>
+    <div class="flex" style="margin-top:6px"><span class="small"><b>${fmt(total)} SCU</b> in ${BOX_SIZES.reduce((s, b) => s + (counts[b] || 0), 0)} boxes</span><span class="spacer"></span>
+      ${p.got ? `<button class="ghost small" data-act="gotclear" ${a}>Back to estimate</button>` : `<button class="small" data-act="gotset" ${a}>Matches estimate</button>`}
+      <button class="small primary" data-act="gotclose">Done</button></div>
+    <div class="small muted" style="margin-top:4px">The rest of this contract's SCU is re-split over its other pickups, and the cargo grid uses these boxes from here on.</div></div>`;
+}
+function gotEstimate(pid, tasks){
+  return (tasks || buildTasks().tasks).filter(t => t.pid === pid).flatMap(t => t.boxes);
+}
+
+/* ---------- Events ---------- */
+let rt;
+const later = () => { clearTimeout(rt); rt = setTimeout(renderResults, 250); };
+function renderHeader(){
+  document.body.dataset.theme = SYS.id;
+  const tc = document.getElementById('themeColor');
+  if(tc) tc.content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#0f0b09';
+  document.getElementById('sysbar').innerHTML = SYSTEM_ORDER.map(id =>
+    `<button data-act="system" data-v="${id}" class="${id === SYS.id ? 'on' : ''}">${esc(SYSTEMS[id].name)}</button>`).join('');
+  document.getElementById('tagline').textContent = `${SYS.name} system · ${SYS.tagline}. Contracts save on this device, separately for each system.`;
+}
+const all = () => { save(); renderHeader(); renderForm(); renderResults(); };
+
+function setField(d, v){
+  if(d.k){ W[d.k] = v; return true; }
+  if(d.ship){ const s = S.ships.find(x => x.id === d.ship); if(s) s[d.f] = v; return true; }
+  const c = d.c && W.contracts.find(x => x.id === d.c); if(!c) return false;
+  if(d.d){
+    const dr = c.drops.find(x => x.id === d.d); if(!dr) return false;
+    if(d.p){ const p = dr.pickups.find(x => x.id === d.p); if(p) p[d.f] = v; }
+    else dr[d.f] = v;
+    return true;
+  }
+  c[d.f] = v; return true;
+}
+document.addEventListener('input', e => {
+  const el = e.target;
+  if(el.tagName === 'SELECT' || el.type === 'checkbox') return;   // handled on change
+  if(el.dataset.combo){ openCombo(el, true); return; }              // saved when the field is left
+  if(!setField(el.dataset, el.value)) return;
+  save(); later();
+  if(el.dataset.c) updateHints();
+});
+document.addEventListener('change', e => {
+  const el = e.target, d = el.dataset;
+  if(d.act === 'ship'){ S.shipId = el.value; all(); }
+  else if(d.act === 'locbody'){ W.customLocs[d.loc] = el.value; save(); all(); }
+  else if(d.act === 'showgrid'){ S.showGrid = el.checked; save(); renderResults(); }
+  else if(d.act === 'done'){ W.done[d.i] = el.checked; save(); renderResults(); }
+  else if(d.ship && d.f === 'name'){ renderForm(); }
+  else if(el.tagName === 'SELECT' && d.c && d.f){ setField(d, el.value); all(); }
+});
+document.addEventListener('focusin', e => { if(e.target.dataset?.combo){ e.target.select(); openCombo(e.target, false); } });
+document.addEventListener('focusout', e => { if(e.target.dataset?.combo){ commitCombo(e.target); closeCombo(e.target); } });
+document.addEventListener('pointerdown', e => {
+  const o = e.target.closest('.combo-opt'); if(!o || !combo.el) return;
+  e.preventDefault(); chooseCombo(combo.el, combo.items[+o.dataset.i]);
+});
+document.addEventListener('keydown', e => {
+  const el = e.target; if(!el.dataset?.combo) return;
+  if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+    e.preventDefault();
+    if(combo.el !== el || el.parentNode.querySelector('.combo-list').hidden) openCombo(el, false);
+    const n = combo.items.length; if(!n) return;
+    combo.idx = e.key === 'ArrowDown' ? (combo.idx + 1) % n : (combo.idx - 1 + n) % n;
+    highlight();
+  } else if(e.key === 'Enter'){
+    e.preventDefault();
+    if(combo.el === el && combo.idx >= 0) chooseCombo(el, combo.items[combo.idx]); else el.blur();
+  } else if(e.key === 'Escape'){ closeCombo(el); }
+});
+
+// Two-tap confirm (pop-up confirm dialogs are blocked in some viewers)
+function armed(el){
+  if(el.dataset.armed) return true;
+  el.dataset.armed = '1'; const old = el.textContent; el.textContent = 'Tap again to confirm';
+  setTimeout(() => { delete el.dataset.armed; el.textContent = old; }, 3000);
+  return false;
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('button[data-act]'); if(!el) return;
+  const d = el.dataset, a = d.act;
+  const c = d.c && W.contracts.find(x => x.id === d.c);
+  if(a === 'system'){ setSystem(d.v); }
+  else if(a === 'addcontract') W.contracts.push(newContract());
+  else if(a === 'delcontract'){ W.contracts = W.contracts.filter(x => x.id !== d.id); if(!W.contracts.length) W.contracts.push(newContract()); }
+  else if(a === 'adddrop') c?.drops.push(newDrop());
+  else if(a === 'deldrop'){ if(c){ c.drops = c.drops.filter(x => x.id !== d.id); if(!c.drops.length) c.drops.push(newDrop()); } }
+  else if(a === 'addpick') c?.drops.find(x => x.id === d.d)?.pickups.push(newPickup());
+  else if(a === 'delpick'){ const dr = c?.drops.find(x => x.id === d.d); if(dr){ dr.pickups = dr.pickups.filter(x => x.id !== d.id); if(!dr.pickups.length) dr.pickups.push(newPickup()); } }
+  else if(a === 'addship'){ const s = {id:uid(), name:'New ship', scu:100, maxBox:32}; S.ships.push(s); S.shipId = s.id; }
+  else if(a === 'delship'){ S.ships = S.ships.filter(s => s.id !== d.id); if(S.shipId === d.id) S.shipId = S.ships[0].id; }
+  else if(a === 'resetships'){ if(!armed(el)) return; S.ships = JSON.parse(JSON.stringify(DEFAULT_SHIPS)); S.shipId = 'raft'; }
+  else if(a === 'clear'){ if(!armed(el)) return; W.contracts = [newContract()]; }
+  else if(a === 'extov'){
+    const k = extKey(d.loc), want = d.v === '1';
+    const base = (() => { const o = S.extOv[k]; delete S.extOv[k]; const b = stopKind(d.loc) === 'ext'; if(o !== undefined) S.extOv[k] = o; return b; })();
+    if(want === base) delete S.extOv[k]; else S.extOv[k] = want;
+  }
+  else if(a.startsWith('got')){
+    if(a === 'gotclose'){ openGot = null; renderResults(); return; }
+    const p = c?.drops.find(x => x.id === d.d)?.pickups.find(x => x.id === d.p); if(!p) return;
+    if(a === 'gotopen') openGot = p.id;
+    else if(a === 'gotclear') delete p.got;
+    else {
+      if(!p.got){ const g = {}; gotEstimate(p.id).forEach(b => g[b] = (g[b] || 0) + 1); p.got = g; }   // start from the estimate
+      if(a === 'got') p.got[d.s] = Math.max(0, (p.got[d.s] || 0) + Number(d.v));
+      if(!gotList(p)) delete p.got;
+    }
+  }
+  else return;
+  all();
+});
+
+const cur = S.system;
+SYSTEM_ORDER.forEach(id => { setSystem(id); migrate(); });
+setSystem(cur);
+all();
+</script>
+</body>
+</html>

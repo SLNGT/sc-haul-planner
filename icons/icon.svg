@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#142436"/>
+      <stop offset=".55" stop-color="#0c1018"/>
+      <stop offset="1" stop-color="#2a1309"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".78" cy=".2" r=".6">
+      <stop offset="0" stop-color="#ff7a2f" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#ff7a2f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="route" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#2fc1ff"/>
+      <stop offset="1" stop-color="#ffb27a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+
+  <!-- route between two stops -->
+  <path d="M92 410 C 150 330, 120 250, 200 228 S 380 150, 420 96" fill="none" stroke="url(#route)" stroke-width="14" stroke-linecap="round" stroke-dasharray="2 30"/>
+  <circle cx="92" cy="410" r="22" fill="#0c1018" stroke="#2fc1ff" stroke-width="10"/>
+  <circle cx="420" cy="96" r="22" fill="#0c1018" stroke="#ffb27a" stroke-width="10"/>
+
+  <!-- cargo container (isometric) -->
+  <g transform="translate(256 292)">
+    <polygon points="0,-118 150,-48 0,22 -150,-48" fill="#ffb27a"/>
+    <polygon points="-150,-48 0,22 0,150 -150,80" fill="#ff7a2f"/>
+    <polygon points="150,-48 0,22 0,150 150,80" fill="#c4521a"/>
+    <!-- corrugation -->
+    <g stroke="#b8470f" stroke-width="7" stroke-linecap="round" opacity=".85">
+      <line x1="-120" y1="-20" x2="-120" y2="92"/>
+      <line x1="-90" y1="-6" x2="-90" y2="106"/>
+      <line x1="-60" y1="8" x2="-60" y2="120"/>
+      <line x1="-30" y1="22" x2="-30" y2="134"/>
+    </g>
+    <g stroke="#8f3a10" stroke-width="7" stroke-linecap="round" opacity=".9">
+      <line x1="30" y1="22" x2="30" y2="134"/>
+      <line x1="60" y1="8" x2="60" y2="120"/>
+      <line x1="90" y1="-6" x2="90" y2="106"/>
+      <line x1="120" y1="-20" x2="120" y2="92"/>
+    </g>
+    <polyline points="-150,-48 0,22 150,-48" fill="none" stroke="#fff3e8" stroke-width="6" stroke-linejoin="round" opacity=".55"/>
+  </g>
+</svg>
