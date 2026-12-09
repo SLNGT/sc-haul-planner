@@ -164,8 +164,7 @@
   body[data-theme=pyro] header{border-bottom:0;position:relative}
   body[data-theme=pyro] header::after{content:'';position:absolute;left:0;right:0;bottom:0;height:4px;opacity:.55;
     background:repeating-linear-gradient(-45deg,var(--accent) 0 8px,#120a06 8px 16px)}
-  body[data-theme=pyro] .card,body[data-theme=pyro] .stop{border-color:transparent;border-radius:4px}
-  body[data-theme=pyro] .card::before,body[data-theme=pyro] .stop::before{border:1.5px solid #4a3526;filter:url(#rough)}
+  body[data-theme=pyro] .card,body[data-theme=pyro] .stop{border-color:#4a3526;border-radius:4px}
   body[data-theme=pyro] .card{background:linear-gradient(180deg,rgba(255,140,60,.035),transparent 120px),var(--panel)}
   /* Fonts: Pyro = utilitarian Barlow with stencil headings; Stanton = clean Exo 2; Nyx = Jura with wide Michroma headings */
   body[data-theme=pyro]{font-family:'Barlow',system-ui,sans-serif}
@@ -215,7 +214,6 @@
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rough" x="-2%" y="-2%" width="104%" height="104%"><feTurbulence type="fractalNoise" baseFrequency=".45" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.6" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
 
 <header>
   <div class="hdr">
