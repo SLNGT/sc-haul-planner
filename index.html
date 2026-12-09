@@ -126,8 +126,22 @@
   .extinfo.ext-station{border-left-color:#f4b63f}
   .extinfo.ext-ground{border-left-color:#c98a5a}
   .linkbtn{background:none;border:0;padding:0 0 0 6px;color:var(--muted);text-decoration:underline;font-size:12px;cursor:pointer;min-height:0}
-  label.toggle{display:flex;align-items:center;gap:8px;margin:10px 0 2px;font-size:14px;color:var(--text);text-transform:none;letter-spacing:0;cursor:pointer}
+  label.toggle{display:flex;align-items:center;gap:8px;margin:8px 0 2px;font-size:14px;color:var(--text);text-transform:none;letter-spacing:0;cursor:pointer}
   label.toggle input{width:20px;height:20px;accent-color:var(--accent)}
+  #nextstop{position:sticky;top:0;z-index:30;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.45)}
+  .ns-in{max-width:1200px;margin:0 auto;padding:8px 12px 6px}
+  .ns-h{display:flex;align-items:center;gap:10px}
+  .ns-h .loc{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ns-label{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--accent2);font-weight:700}
+  .ns-done{padding:10px 16px;font-size:15px;white-space:nowrap}
+  .ns-sum{margin-top:6px;display:grid;gap:4px}
+  .ns-line{display:flex;gap:8px;align-items:flex-start;font-size:13.5px}
+  .ns-line .tag{margin-top:1px}
+  .ns-body{margin-top:8px;max-height:55vh;overflow-y:auto;padding-right:4px}
+  .ns-f{display:flex;gap:14px;margin-top:4px}
+  .ns-f .linkbtn{padding:4px 0;font-size:12.5px}
+  body.has-next #results{position:static}
+  .stop.flash{box-shadow:0 0 0 2px var(--accent)}
   .tag{font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;flex:none;align-self:flex-start;margin-top:2px}
   .tag.un{background:#123821;color:var(--good)}
   .tag.ld{background:var(--accent-bg);color:var(--accent2)}
@@ -222,6 +236,7 @@
     <div class="sysbar" id="sysbar"></div>
   </div>
 </header>
+<div id="nextstop" hidden></div>
 <main>
   <section id="form"></section>
   <section id="results"></section>
@@ -717,6 +732,7 @@ function renderForm(){
         <div><label>Ship</label><select data-act="ship">${S.ships.map(s => `<option value="${s.id}" ${s.id===sh.id?'selected':''}>${esc(s.name)} — ${fmt(num(s.scu))} SCU</option>`).join('')}</select></div>
         ${locPicker('Starting location (optional)', `data-k="start"`, 'start', W.start, 'Where you are now')}
       </div>
+      <label class="toggle"><input type="checkbox" data-act="shownext" ${S.showNext !== false ? 'checked' : ''}> Pin the next stop at the top</label>
       ${GRID_LAYOUTS[sh.id] ? `<label class="toggle"><input type="checkbox" data-act="showgrid" ${S.showGrid !== false ? 'checked' : ''}> Show cargo grid after each stop</label>` : ''}
       <details><summary>Edit ships / add another ship</summary>
         ${S.ships.map(s => `<div class="row" style="grid-template-columns:1.4fr .8fr .8fr auto;margin-bottom:6px">
@@ -908,6 +924,7 @@ function renderResults(){
   if(!tasks.length){
     h += `<p class="muted">Add a contract with a total SCU, a dropoff and at least one pickup to see your route.</p>`;
     warnings.forEach(w => h += `<div class="warn">${esc(w)}</div>`);
+    renderNext([], [], 0);
     document.getElementById('results').innerHTML = h + `</div>`; return;
   }
   const peak = Math.max(0, ...path.map(s => s.load));
@@ -941,14 +958,13 @@ function renderResults(){
   }
   h += `<p class="legend">Loading key: <span class="p-back">■ Back</span> = goes in first, comes off last · <span class="p-mid">■ Middle</span> · <span class="p-front">■ Front</span> = easiest to reach, comes off soonest</p>`;
 
+  const stops = [];   // per stop: {sub, body, summary} so the next-stop panel can reuse them
   path.forEach((s, i) => {
     const b = placeOf(s.loc), done = !!W.done[i];
     const hop = i === 0 && !W.start.trim() ? null : dist(i === 0 ? W.start : path[i-1].loc, s.loc);
-    h += `<div class="stop ${done?'done':''}"><div class="stop-h">
-        <div class="num">${i+1}</div>
-        <div style="flex:1"><div class="loc">${esc(displayLoc(s.loc))}</div><div class="small muted">${b ? esc(b.name) : 'Location not set'}${hop === null ? ' · start here' : ` · ${hop < 2 ? 'same area' : '≈ ' + fmt(hop) + ' Gm from last stop'}`}</div></div>
-        <input type="checkbox" data-act="done" data-i="${i}" ${done?'checked':''} title="Mark stop done">
-      </div><div class="stop-b">`;
+    const sub = `${b ? esc(b.name) : 'Location not set'}${hop === null ? ' · start here' : ` · ${hop < 2 ? 'same area' : '≈ ' + fmt(hop) + ' Gm from last stop'}`}`;
+    const top = h; h = '';   // build this stop's body on its own
+    const summary = [];
     const kind = stopKind(s.loc);
     const kt = {ext:'🛗 External freight elevator: park beside it and tractor-beam the cargo', station:'No external freight elevator: load in the hangar',
                 ground:'⛰ Ground location: land and load beside the ship', unknown:'External freight elevator: not known'}[kind];
@@ -959,8 +975,10 @@ function renderResults(){
       if(!unloads.has(k)) unloads.set(k, {contract:t.contract, material:t.material, scu:0});
       unloads.get(k).scu += t.scu; });
     unloads.forEach(u => {
+      summary.push(`<div class="ns-line"><span class="tag un" style="background:${colorOf(byId[s.delivered[0]])};color:#0b0b0b">UNLOAD</span><span><b>≈ ${fmt(u.scu)} SCU</b>${u.material ? ' ' + esc(u.material) : ''} <span class="muted">· ${esc(u.contract)}</span></span></div>`);
       h += `<div class="act"><span class="tag un" style="background:${colorOf(byId[s.delivered[0]])};color:#0b0b0b">UNLOAD</span><div><b>≈ ${fmt(u.scu)} SCU</b>${u.material ? ' ' + esc(u.material) : ''}<div class="small muted">${esc(u.contract)}</div></div></div>`; });
     pl[i].order.forEach((id, k) => { const t = byId[id], p = pl[i].res[id];
+      summary.push(`<div class="ns-line"><span class="tag ld" style="background:${colorOf(t)};color:#0b0b0b">LOAD</span><span><b>${t.got ? '' : '≈ '}${fmt(t.scu)} SCU</b> ${t.material ? esc(t.material) + ' ' : ''}→ stop ${pl[i].offAt[id]+1} <span class="muted">(${esc(displayLoc(t.dropoff))})</span>${L && L.zones ? ` <span class="muted">· ${zoneOf(t) === 'upper' ? 'upper' : 'lower'} panels</span>` : ''}</span></div>`);
       const ptxt = {front:'Front: easy to reach, it comes off next', back:'Back: load it first, it comes off last', mid:'Middle: between the other cargo', any:'Anywhere: everything aboard comes off at the same stop'}[p];
       const cls = {front:'p-front', back:'p-back', mid:'p-mid', any:'p-any'}[p];
       h += `<div class="act"><span class="tag ld" style="background:${colorOf(t)};color:#0b0b0b">LOAD ${pl[i].order.length>1 ? '#'+(k+1) : ''}</span><div style="flex:1"><b>${t.got ? '' : '≈ '}${fmt(t.scu)} SCU</b> ${t.material ? esc(t.material) + ' ' : ''}→ stop ${pl[i].offAt[id]+1} (${esc(displayLoc(t.dropoff))})
@@ -977,11 +995,47 @@ function renderResults(){
       else if(sn.reshuffle) h += `<div class="warn">The new boxes don't fit around the cargo already aboard, so the hold below is rearranged. Move boxes before loading.</div>`;
       h += `<details class="hold" ${done ? '' : 'open'}><summary>Cargo grid after this stop (colour = dropoff, number = box size in SCU, white outline = just loaded)</summary>${drawGrid(sn, L, colorOf, byId)}</details>`;
     }
-    h += `</div></div>`;
+    const body = h; h = top;
+    stops.push({sub, body, summary:summary.join(''), loc:s.loc});
+    h += `<div class="stop ${done?'done':''}" id="stop-${i}"><div class="stop-h">
+        <div class="num">${i+1}</div>
+        <div style="flex:1"><div class="loc">${esc(displayLoc(s.loc))}</div><div class="small muted">${sub}</div></div>
+        <input type="checkbox" data-act="done" data-i="${i}" ${done?'checked':''} title="Mark stop done">
+      </div><div class="stop-b">${body}</div></div>`;
   });
+  renderNext(path, stops, pay);
   if(L && S.showGrid !== false) h += `<p class="small muted">${esc(L.note)} Boxes are split using each contract's max box size, largest first. Each 8 SCU cell is drawn as 2 × 4 one-SCU squares, so 4, 2 and 1 SCU boxes show as half-cells, quarter-cells and single squares.</p>`;
   h += `<p class="small muted">External freight elevators: from UEX Corp's station data and community reports from patches 4.4 to 4.8. Tap "Mark" on a stop if the game shows otherwise; it's remembered. SCU per pickup is an even-split estimate until you enter the boxes you actually picked up. ${SYS.distNote || `No distance data for ${esc(SYS.name)} yet, so the stop order only avoids extra stops and keeps pickups before dropoffs.`}</p></div>`;
   document.getElementById('results').innerHTML = h;
+}
+
+/* ---------- Next stop panel (pinned at the top) ---------- */
+function renderNext(path, stops, pay){
+  const box = document.getElementById('nextstop');
+  if(!box) return;
+  if(!path || !path.length || S.showNext === false){ box.innerHTML = ''; box.hidden = true; document.body.classList.remove('has-next'); return; }
+  box.hidden = false; document.body.classList.add('has-next');
+  const i = path.findIndex((_, k) => !W.done[k]);
+  const lastDone = (() => { for(let k = path.length - 1; k >= 0; k--) if(W.done[k]) return k; return -1; })();
+  const undo = lastDone >= 0 ? `<button class="ghost small" data-act="nextundo" data-i="${lastDone}" title="Un-tick stop ${lastDone + 1}">↶ Undo</button>` : '';
+  if(i < 0){
+    box.innerHTML = `<div class="ns-in"><div class="ns-h"><div class="num">✓</div>
+      <div style="flex:1"><div class="ns-label">All ${path.length} stops done</div><div class="loc">Run complete${pay ? ` · ${fmt(pay)} aUEC` : ''}</div></div>${undo}</div></div>`;
+    return;
+  }
+  const st = stops[i], open = !!S.nextOpen;
+  const prevBody = box.querySelector('.ns-body'), keep = prevBody && box.dataset.stop === String(i) ? prevBody.scrollTop : 0;
+  box.dataset.stop = i;
+  box.innerHTML = `<div class="ns-in">
+    <div class="ns-h"><div class="num">${i + 1}</div>
+      <div style="flex:1;min-width:0"><div class="ns-label">Next stop · ${i + 1} of ${path.length}</div>
+        <div class="loc">${esc(displayLoc(st.loc))}</div><div class="small muted">${st.sub}</div></div>
+      ${undo}<button class="primary ns-done" data-act="nextdone" data-i="${i}">✓ Done</button></div>
+    ${open ? `<div class="ns-body">${st.body}</div>` : `<div class="ns-sum">${st.summary}</div>`}
+    <div class="ns-f"><button class="linkbtn" data-act="nexttoggle">${open ? '▴ Less' : '▾ Details, boxes & grid'}</button>
+      <button class="linkbtn" data-act="nextgo" data-i="${i}">Show in route list</button></div>
+  </div>`;
+  const nb = box.querySelector('.ns-body'); if(nb && keep) nb.scrollTop = keep;
 }
 
 /* ---------- Boxes actually picked up ---------- */
@@ -1046,6 +1100,7 @@ document.addEventListener('change', e => {
   const el = e.target, d = el.dataset;
   if(d.act === 'ship'){ S.shipId = el.value; all(); }
   else if(d.act === 'locbody'){ W.customLocs[d.loc] = el.value; save(); all(); }
+  else if(d.act === 'shownext'){ S.showNext = el.checked; save(); renderResults(); }
   else if(d.act === 'showgrid'){ S.showGrid = el.checked; save(); renderResults(); }
   else if(d.act === 'done'){ W.done[d.i] = el.checked; save(); renderResults(); }
   else if(d.ship && d.f === 'name'){ renderForm(); }
@@ -1093,6 +1148,15 @@ document.addEventListener('click', e => {
   else if(a === 'delship'){ S.ships = S.ships.filter(s => s.id !== d.id); if(S.shipId === d.id) S.shipId = S.ships[0].id; }
   else if(a === 'resetships'){ if(!armed(el)) return; S.ships = JSON.parse(JSON.stringify(DEFAULT_SHIPS)); S.shipId = 'raft'; }
   else if(a === 'clear'){ if(!armed(el)) return; W.contracts = [newContract()]; }
+  else if(a === 'nextdone'){ W.done[d.i] = true; save(); renderResults(); return; }
+  else if(a === 'nextundo'){ delete W.done[d.i]; save(); renderResults(); return; }
+  else if(a === 'nexttoggle'){ S.nextOpen = !S.nextOpen; save(); renderResults(); return; }
+  else if(a === 'nextgo'){
+    const el2 = document.getElementById('stop-' + d.i); if(!el2) return;
+    const off = (document.getElementById('nextstop')?.offsetHeight || 0) + 8;
+    window.scrollTo(0, el2.getBoundingClientRect().top + window.scrollY - off);
+    el2.classList.add('flash'); setTimeout(() => el2.classList.remove('flash'), 1400); return;
+  }
   else if(a === 'extov'){
     const k = extKey(d.loc), want = d.v === '1';
     const base = (() => { const o = S.extOv[k]; delete S.extOv[k]; const b = stopKind(d.loc) === 'ext'; if(o !== undefined) S.extOv[k] = o; return b; })();
