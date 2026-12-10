@@ -370,6 +370,9 @@ const SYSTEM_ORDER = ['stanton', 'pyro', 'nyx'];
 const DEFAULT_SHIPS = [
   {id:'raft',  name:'Argo RAFT',  scu:192, maxBox:32},
   {id:'hullb', name:'MISC Hull B', scu:512, maxBox:32},
+  {id:'galaxy', name:'RSI Galaxy (cargo module)', scu:720, maxBox:32},
+  {id:'ironclad', name:'Drake Ironclad', scu:2200, maxBox:32},
+  {id:'golemox', name:'Drake Golem OX', scu:64, maxBox:32},
 ];
 const BOX_SIZES = [32,24,16,8,4,2,1];
 // Cargo grid layouts, only for ships whose layout is known.
@@ -384,7 +387,22 @@ const GRID_LAYOUTS = {
     zones:['upper','upper','lower','lower'],
     // Starboard panels are drawn mirrored: the back end (tractor beam) is always towards the middle of the drawing.
     grids:['Upper port','Upper starboard','Lower port','Lower starboard'].map(n => ({name:n, cols:1, rows:2, mirror:/starboard/i.test(n)}))},
+  // The layouts below use each grid's size from the game data (star-citizen.wiki, patch 4.10.3).
+  // Each bar is a 2 x 2 SCU row running the length of its grid; px = drawing width of 1 SCU of bar.
+  galaxy: {slot:64, cell:8, px:2.4, flatAccess:true,
+    note:'Galaxy with cargo module: two side grids of 256 SCU, a 144 SCU cargo lift to the outside and 64 SCU in the rear hangar. Cargo that stays aboard longest is placed in the side grids, then the lift, then the hangar.',
+    grids:[{name:'Module side 1', cols:2, rows:2, access:0}, {name:'Module side 2', cols:2, rows:2, access:0},
+      {name:'Cargo lift', cols:3, rows:1, slot:48, access:1}, {name:'Rear hangar', cols:2, rows:2, slot:16, access:2}]},
+  ironclad: {slot:80, cell:8, px:2, layers:true, hideEmpty:true,
+    note:'Ironclad: two 720 SCU and two 360 SCU grids in the main bay (loaded by ramp or through the retracting roof) plus five 8 SCU secure lockers. The drawing shows each grid end-on in three layers: grids fill one at a time, bottom layer first. Empty grids are hidden.',
+    grids:[{name:'Bay grid 1 (720)', cols:3, rows:3}, {name:'Bay grid 2 (720)', cols:3, rows:3},
+      {name:'Bay grid 3 (360)', cols:3, rows:3, slot:40}, {name:'Bay grid 4 (360)', cols:3, rows:3, slot:40},
+      {name:'Secure lockers', cols:5, rows:1, slot:8, access:999}]},
+  golemox: {slot:32, cell:8, px:5, flatAccess:true,
+    note:'Golem OX: one open 64 SCU grid, two 32 SCU rows side by side, loaded with its own tractor beam.',
+    grids:[{name:'Cargo grid', cols:2, rows:1}]},
 };
+const gridScu = L => L.grids.reduce((a, g) => a + g.rows * g.cols * (g.slot || L.slot), 0);
 const CARGO_COLORS = ['#4ea1ff','#f4b63f','#4cc784','#ef6b5f','#b48cff','#3fd0cf','#f08cc5','#a9b74e','#ff9a3d','#8fa3bf'];
 
 /* ---------- State ---------- */
@@ -405,6 +423,8 @@ if(S.contracts){ S.ws.pyro = {contracts:S.contracts, start:S.start || '', custom
 SYSTEM_ORDER.forEach(id => { if(!S.ws[id]) S.ws[id] = newWs(); });
 if(!SYSTEMS[S.system]) S.system = 'pyro';
 if(!S.extOv) S.extOv = {};
+if(!S.seenShips) S.seenShips = ['raft', 'hullb'];
+DEFAULT_SHIPS.forEach(d => { if(!S.seenShips.includes(d.id)){ if(!S.ships.some(x => x.id === d.id)) S.ships.push({...d}); S.seenShips.push(d.id); } });
 let SYS = SYSTEMS[S.system], W = S.ws[S.system];
 function setSystem(id){ S.system = id; SYS = SYSTEMS[id]; W = S.ws[id]; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){ /* storage unavailable: keep in memory */ } };
@@ -891,7 +911,7 @@ function updateHints(){
 /* ---------- Cargo grid ---------- */
 function layoutBays(L){
   const bays = [];
-  L.grids.forEach((g, gi) => { for(let r = 0; r < g.rows; r++) for(let c = 0; c < g.cols; c++) bays.push({g:gi, r, c, access:L.flatAccess ? 0 : r, zone:L.zones ? L.zones[gi] : null,
+  L.grids.forEach((g, gi) => { for(let r = 0; r < g.rows; r++) for(let c = 0; c < g.cols; c++) bays.push({g:gi, r, c, slot:g.slot || L.slot, access:g.access !== undefined ? g.access : L.layers ? gi * 10 + g.rows - 1 - r : L.flatAccess ? 0 : r, zone:L.zones ? L.zones[gi] : null,
       rank:L.zones && L.zones[gi] === 'lower' ? g.rows - 1 - r : r, side:/starboard/i.test(g.name) ? 'starboard' : 'port', boxes:[]}); });   // rank 0 = outermost row
   return bays;
 }
@@ -899,8 +919,8 @@ function layoutBays(L){
 // share a cell (they stack), aligned to their own size. Small boxes go into partly used cells first.
 function bayOcc(b, slot){ const a = new Array(slot).fill(false); b.boxes.forEach(x => { for(let i = 0; i < x.size; i++) a[x.pos + i] = true; }); return a; }
 function findPos(b, size, L){
-  const a = bayOcc(b, L.slot), align = size >= L.cell ? L.cell : size, cands = [];
-  for(let p = 0; p + size <= L.slot; p += align) if(a.slice(p, p + size).every(v => !v)) cands.push(p);
+  const a = bayOcc(b, b.slot), align = size >= L.cell ? L.cell : size, cands = [];
+  for(let p = 0; p + size <= b.slot; p += align) if(a.slice(p, p + size).every(v => !v)) cands.push(p);
   if(!cands.length) return -1;
   if(size < L.cell){
     const partial = cands.find(p => { const c0 = Math.floor(p / L.cell) * L.cell; return a.slice(c0, c0 + L.cell).some(v => v); });
@@ -973,8 +993,11 @@ function simulateGrid(path, byId, offAt, L){
   });
 }
 function drawGrid(snap, L, colorOf, byId){
-  const BW = L.barW || 150, BH = 30, GAP = 6, HEAD = 18, FOOT = L.near ? 18 : 4;
-  const blocks = L.grids.map(g => ({w:g.cols * BW + (g.cols - 1) * GAP, h:HEAD + g.rows * BH + (g.rows - 1) * GAP + FOOT}));
+  const BH = 30, GAP = 6, HEAD = 18, FOOT = L.near ? 18 : 4;
+  const barW = g => L.px ? (g.slot || L.slot) * L.px : L.barW || 150;
+  const shown = L.grids.map((g, gi) => ({g, gi})).filter(x => !L.hideEmpty || snap.bays.some(b => b.g === x.gi && b.boxes.length));
+  if(!shown.length) return `<p class="small muted">The hold is empty.</p>`;
+  const blocks = shown.map(({g}) => ({w:Math.max(g.cols * barW(g) + (g.cols - 1) * GAP, 100), h:HEAD + g.rows * BH + (g.rows - 1) * GAP + FOOT}));
   let pos, W, H, extra = '';
   if(L.shape === 'x'){
     // Seen from behind: upper/lower panels angled out to port (left) and starboard (right), hull in the middle
@@ -989,21 +1012,26 @@ function drawGrid(snap, L, colorOf, byId){
       <text x="${cx}" y="${cy - arm - 10}" text-anchor="middle" class="g-end">rear view</text>
       <text x="${W / 2}" y="${H - 3}" text-anchor="middle" class="g-end">bars fill from the outer front end towards the centre · tractor beam at the back</text>`;
   } else {
-    const per = L.gridsPerRow || 1, colW = Math.max(...blocks.map(b => b.w)), rowH = Math.max(...blocks.map(b => b.h));
-    pos = blocks.map((b, i) => [(i % per) * (colW + 22), Math.floor(i / per) * (rowH + 8)]);
-    W = per * colW + (per - 1) * 22; H = Math.ceil(blocks.length / per) * (rowH + 8) - 8;
+    const per = L.gridsPerRow || 1, colW = Math.max(...blocks.map(b => b.w));
+    let y = 0; pos = [];
+    for(let i = 0; i < blocks.length; i += per){   // each row of grids is only as tall as its tallest
+      const row = blocks.slice(i, i + per);
+      row.forEach((_, k) => pos.push([k * (colW + 22), y]));
+      y += Math.max(...row.map(b => b.h)) + 8;
+    }
+    W = per * colW + (per - 1) * 22; H = y - 8;
   }
   let svg = `<svg class="grid" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cargo grid">${extra}`;
-  L.grids.forEach((g, gi) => {
-    const [ox, oy] = pos[gi], bw = blocks[gi].w;
+  shown.forEach(({g, gi}, n) => {
+    const [ox, oy] = pos[n], bw = blocks[n].w, BW = barW(g);
     svg += `<text x="${ox}" y="${oy + 12}" class="g-name">${esc(g.name)}</text>`;
     if(L.far) svg += `<text x="${ox + bw}" y="${oy + 12}" class="g-end" text-anchor="end">▲ ${esc(L.far)}</text>`;
-    if(L.near) svg += `<text x="${ox + bw}" y="${oy + blocks[gi].h - 4}" class="g-end" text-anchor="end">▼ ${esc(L.near)}</text>`;
+    if(L.near) svg += `<text x="${ox + bw}" y="${oy + blocks[n].h - 4}" class="g-end" text-anchor="end">▼ ${esc(L.near)}</text>`;
     snap.bays.filter(b => b.g === gi).forEach(b => {
       const x = ox + b.c * (BW + GAP), y = oy + HEAD + b.r * (BH + GAP);
       svg += `<rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="4" class="slot"/>`;
-      for(let k = L.cell; k < L.slot; k += L.cell) svg += `<line x1="${x + k / L.slot * BW}" y1="${y + 3}" x2="${x + k / L.slot * BW}" y2="${y + BH - 3}" class="tick"/>`;
-      const u = BW / L.slot;   // width of 1 SCU along the bar
+      for(let k = L.cell; k < b.slot; k += L.cell) svg += `<line x1="${x + k / b.slot * BW}" y1="${y + 3}" x2="${x + k / b.slot * BW}" y2="${y + BH - 3}" class="tick"/>`;
+      const u = BW / b.slot;   // width of 1 SCU along the bar
       const mir = !!g.mirror;  // mirrored bars run right to left
       b.boxes.forEach(box => {
         const t = byId[box.task];
@@ -1105,10 +1133,10 @@ function renderRun(run, allTasks, pay, mult){
     const chips = [];
     path.forEach((st, i) => { if(st.delivered.length && !chips.some(c => c.k === norm(st.loc))) chips.push({k:norm(st.loc), t:byId[st.delivered[0]], i}); });
     h += `<div class="chips"><b style="font-weight:600">${S.showGrid !== false ? 'Grid colours' : 'Colours'} = dropoff:</b>${chips.map(c => `<span><i style="background:${colorOf(c.t)}"></i>Stop ${c.i + 1} · ${esc(displayLoc(c.t.dropoff))}</span>`).join('')}</div>`;
-    if(L.slot * L.grids.reduce((a, g) => a + g.rows * g.cols, 0) !== num(sh.scu))
-      h += `<div class="warn">The cargo grid drawing assumes the standard ${fmt(L.slot * L.grids.reduce((a, g) => a + g.rows * g.cols, 0))} SCU layout, but ${esc(sh.name)} is set to ${fmt(num(sh.scu))} SCU.</div>`;
+    if(gridScu(L) !== num(sh.scu))
+      h += `<div class="warn">The cargo grid drawing assumes the standard ${fmt(gridScu(L))} SCU layout, but ${esc(sh.name)} is set to ${fmt(num(sh.scu))} SCU.</div>`;
   } else {
-    h += `<p class="small muted">The cargo grid view is only available for the RAFT and Hull B.</p>`;
+    h += `<p class="small muted">The cargo grid view is only available for the built-in ships.</p>`;
   }
   h += `<p class="legend">Loading key: <span class="p-back">■ Back</span> = goes in first, comes off last · <span class="p-mid">■ Middle</span> · <span class="p-front">■ Front</span> = easiest to reach, comes off soonest</p>`;
 
