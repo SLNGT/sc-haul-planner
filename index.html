@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Star Citizen Haul Planner</title>
 <meta name="claude:search" content="A cargo contract hauling planner for Star Citizen, with a star system selector (Stanton, Pyro, Nyx) and a colour theme for each system; Stanton and Pyro have built-in stations, ground outposts and distances. Enter hauling contracts with a total SCU, their dropoffs, optional material and pickups chosen from searchable station and ground-outpost lists, choose a ship such as the RAFT or Hull B, and get an ordered stop-by-stop route with what to load and unload and where to place cargo in the hold. Dark, mobile-friendly layout with stop checkboxes.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -42,126 +42,215 @@
   }
 
   *{box-sizing:border-box}
-  html{background:#000}
+  html{background:#000;-webkit-text-size-adjust:100%}
   svg.grid text{font-family:inherit}
   body{margin:0;min-height:100vh;background:var(--glow),var(--bg);background-attachment:fixed;color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-  header{padding:14px 16px;border-bottom:1px solid var(--line);background:var(--hdr)}
-  .hdr{max-width:1200px;margin:0 auto;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-  header h1{margin:0;font-size:18px;letter-spacing:1.5px;font-weight:800}
-  .sysbar{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:rgba(0,0,0,.3)}
-  .sysbar button{border:0;border-radius:0;background:transparent;padding:8px 16px;font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:13px;color:var(--muted)}
-  .sysbar button.on{background:var(--accent);color:var(--on-accent)}
-  @media(max-width:640px){.sysbar{width:100%}.sysbar button{flex:1}}
+  :focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+  .muted{color:var(--muted)} .small{font-size:12.5px} .money{color:var(--good)}
+  .flex{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .spacer{flex:1}
+
+  /* ---------- Header ---------- */
+  header{padding:12px max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--hdr)}
+  .hdr{max-width:1240px;margin:0 auto;display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  header h1{margin:0;font-size:18px;line-height:1.25;letter-spacing:1.5px;font-weight:800}
   header h1 span{color:var(--accent)}
-  header p{margin:2px 0 0;color:var(--muted);font-size:13px}
-  main{max-width:1200px;margin:0 auto;padding:12px;display:grid;gap:14px;grid-template-columns:1fr}
-  @media(min-width:980px){main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}#results{position:sticky;top:12px}}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
-  .card h2{margin:0 0 10px;font-size:15px;color:var(--accent2);text-transform:uppercase;letter-spacing:.8px}
-  .sub{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
-  label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
-  input,select{width:100%;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:9px 10px;font:inherit;min-width:0}
-  select{appearance:none;-webkit-appearance:none;padding-right:30px;cursor:pointer;
+  header p{margin:1px 0 0;color:var(--muted);font-size:12.5px}
+  .sysbar{display:flex;gap:3px;padding:3px;border:1px solid var(--line);border-radius:9px;background:rgba(0,0,0,.35)}
+  .sysbar button{border:0;border-radius:6px;background:transparent;padding:7px 16px;font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:13px;color:var(--muted)}
+  .sysbar button:hover{color:var(--text)}
+  .sysbar button.on{background:var(--accent);color:var(--on-accent)}
+
+  /* ---------- Page layout ---------- */
+  main{max-width:1240px;margin:0 auto;padding:14px max(12px,env(safe-area-inset-right)) 14px max(12px,env(safe-area-inset-left));display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+  footer{max-width:1240px;margin:0 auto;padding:4px 16px 24px;color:var(--muted);font-size:12px}
+  #tabs{display:none}
+  @media(min-width:980px){
+    main{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+    #results{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto}
+    body.has-next #results{position:static;max-height:none;overflow:visible}
+  }
+  /* Phones and narrow windows: one side at a time, switched from a bar at the bottom */
+  @media(max-width:979px){
+    body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+    body[data-tab=plan] #results,body[data-tab=route] #form{display:none}
+    #tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;gap:6px;padding:7px 12px calc(7px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line)}
+    #tabs button{flex:1;min-height:46px;padding:4px 8px;border-color:transparent;background:transparent;color:var(--muted);font-weight:600;line-height:1.2}
+    #tabs button small{display:block;font-size:11.5px;font-weight:500}
+    #tabs button.on{background:var(--accent-bg);color:var(--accent2)}
+    body.typing #tabs{display:none}
+  }
+  @media(max-width:640px){.sysbar{width:100%}.sysbar button{flex:1;min-height:38px;padding:7px 6px}}
+
+  /* ---------- Cards and controls ---------- */
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+  .card:last-child{margin-bottom:0}
+  .card h2{margin:0;font-size:15px;color:var(--accent2);text-transform:uppercase;letter-spacing:.8px}
+  .card-h{display:flex;align-items:center;gap:10px;margin-bottom:12px;min-height:30px}
+  .card-h h2{flex:1}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  input,select{width:100%;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:9px 10px;font:inherit;min-width:0;min-height:42px}
+  input::placeholder{color:var(--muted);opacity:.65}
+  select,.combo input{appearance:none;-webkit-appearance:none;padding-right:30px;text-overflow:ellipsis;
     background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
     background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px;background-repeat:no-repeat}
-  select.empty{color:var(--muted)}
+  select{cursor:pointer}
   input:focus,select:focus{outline:none;border-color:var(--accent)}
-  button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:8px 12px}
+  input[type=number]{-moz-appearance:textfield;appearance:textfield}
+  input[type=number]::-webkit-inner-spin-button{display:none}
+  button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:8px 12px;touch-action:manipulation}
   button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.4;cursor:default;border-color:var(--line)}
   button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
   button.ghost{background:transparent}
-  button.x{padding:6px 10px;color:var(--bad);background:transparent}
+  button.dash{background:transparent;border-style:dashed;color:var(--accent2)}
+  button.wide{width:100%;min-height:44px}
+  button.x{padding:6px 11px;min-height:42px;color:var(--muted);background:transparent;border-color:transparent}
+  button.x:hover{color:var(--bad);border-color:var(--bad)}
+  button.x[data-armed]{color:var(--bad);border-color:var(--bad);font-size:12px}
   button.small{font-size:13px;padding:6px 10px}
+  .linkbtn{background:none;border:0;padding:0;color:var(--muted);text-decoration:underline;text-underline-offset:2px;font-size:12.5px;cursor:pointer}
   .row{display:grid;gap:8px;align-items:end}
   .g2{grid-template-columns:1fr 1fr}
-  .head{grid-template-columns:1.5fr .8fr .8fr .8fr auto;margin-bottom:8px}
-  .drop{border-left:3px solid var(--accent);padding:4px 0 8px 10px;margin:0 0 10px}
-  .pick{grid-template-columns:1fr auto auto;padding-left:12px;margin-bottom:6px}
-  .hint{font-size:13px;color:var(--accent2);white-space:nowrap;padding-bottom:10px;min-width:60px;text-align:right}
-  .droprow{grid-template-columns:1.4fr 1fr auto;margin-bottom:6px}
+  .g2 + .g2{margin-top:10px}
+  /* On touch screens, text under 16px makes iPhones zoom in on every tap */
+  @media(pointer:coarse){input,select{font-size:16px}button.small{min-height:38px}}
+
+  /* Switches */
+  .opts{display:flex;flex-wrap:wrap;gap:4px 20px;margin:12px 0 6px}
+  label.toggle{display:flex;align-items:center;gap:9px;margin:0;min-height:34px;font-size:14px;color:var(--text);cursor:pointer}
+  label.toggle input{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:38px;height:22px;min-height:0;padding:0;border-radius:11px;background:var(--field);cursor:pointer}
+  label.toggle input::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:inherit;background:var(--muted);transition:transform .15s}
+  label.toggle input:checked{background:var(--accent);border-color:var(--accent)}
+  label.toggle input:checked::after{transform:translateX(16px);background:var(--on-accent)}
+  @media(prefers-reduced-motion:reduce){label.toggle input::after{transition:none}}
+
+  /* ---------- Contracts ---------- */
+  .sub{background:var(--panel2);border:1px solid var(--line);border-radius:8px;margin-bottom:10px}
+  .c-h{display:flex;align-items:center;gap:4px;padding:4px 6px 4px 4px}
+  .fold{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left;background:none;border:0;padding:6px 8px;min-height:46px}
+  .fold .chev{flex:none}
+  .chev{width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:-4px 3px 0}
+  [aria-expanded=false] > .chev{transform:rotate(-45deg);margin-top:0}
+  .c-t{min-width:0;display:block}
+  .c-t b,.c-t span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .c-t span{font-size:12.5px;color:var(--muted)}
+  .c-b{padding:4px 12px 12px;border-top:1px solid var(--line)}
+  .head{grid-template-columns:1.5fr .8fr .8fr .8fr;margin:8px 0 14px}
+  .drop{border-left:3px solid var(--accent);padding:0 0 2px 12px;margin:0 0 14px}
+  .head select{padding-left:8px;padding-right:24px;background-position:calc(100% - 13px) 50%,calc(100% - 8px) 50%}
+  .droprow{grid-template-columns:1.4fr 1fr;margin-bottom:8px}
   .droprow.multi{grid-template-columns:1.4fr 1fr .8fr auto}
+  .pick{display:flex;margin-bottom:8px}.pick > div:first-child{flex:1;min-width:0}
+  .hint{font-size:13px;color:var(--accent2);white-space:nowrap;padding-bottom:11px;text-align:right}
+  .hint:empty{display:none}
+  @media(max-width:640px){
+    .g2{grid-template-columns:1fr}
+    .head{grid-template-columns:1fr 1fr 1fr}.head .name{grid-column:1 / -1}
+    .droprow{grid-template-columns:1fr}
+    .droprow.multi{grid-template-columns:1.2fr 1fr auto}.droprow.multi > div:first-child{grid-column:1 / 3}
+    .droprow.multi > .x{grid-column:3;grid-row:1}.droprow.multi > .dropscu{grid-column:2 / -1}
+  }
+  .shiprow{display:grid;gap:8px;align-items:end;grid-template-columns:1.6fr .8fr .8fr auto;margin-bottom:8px}
+
+  /* Location list */
   .combo{position:relative}
-  .combo input{padding-right:30px;
-    background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
-    background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px;background-repeat:no-repeat}
   .combo-list{position:absolute;left:0;right:0;top:calc(100% + 2px);max-height:280px;overflow-y:auto;z-index:50;
     background:var(--field);border:1px solid var(--accent);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.6);min-width:220px}
   .combo-sec{position:sticky;top:0;background:var(--panel2);color:var(--accent2);font-size:11px;font-weight:700;
     text-transform:uppercase;letter-spacing:.5px;padding:6px 10px}
-  .combo-opt{padding:9px 12px;cursor:pointer}
+  .combo-opt{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer}
+  .combo-opt > span:first-child{flex:1}
   .combo-opt.on,.combo-opt:hover{background:var(--accent-bg)}
-  .combo-opt .where{float:right;color:var(--muted);font-size:12px;margin-left:8px}
+  .combo-opt .where{color:var(--muted);font-size:12px;text-align:right}
+  .combo-del{color:var(--muted);padding:4px 8px;margin:-4px -6px -4px 0}
+  .combo-del:hover{color:var(--bad)}
   .combo-empty{padding:10px 12px;color:var(--muted);font-size:13px}
-  @media(max-width:640px){
-    .g2{grid-template-columns:1fr}
-    .head{grid-template-columns:1fr 1fr 1fr auto}.head .name{grid-column:1 / -1}
-    .pick{padding-left:4px}.drop{padding-left:8px}
-    .droprow,.droprow.multi{grid-template-columns:1fr auto}.droprow > div:nth-child(2){grid-column:1;grid-row:2}
-    .droprow.multi > .dropscu{grid-column:1;grid-row:3}.droprow.multi > .x{grid-column:2;grid-row:1}
-  }
-  .muted{color:var(--muted)} .small{font-size:12px}
-  .flex{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  .spacer{flex:1}
-  .stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:10px}
-  .stat div{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px}
-  .stat b{display:block;font-size:17px}
-  .stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
-  .warn{border-left:3px solid var(--warn);background:#2a2110;padding:8px 10px;border-radius:6px;margin-bottom:8px;font-size:13px}
-  .stop{border:1px solid var(--line);border-radius:10px;margin-bottom:10px;overflow:hidden;background:var(--panel2)}
-  .stop.done{opacity:.45}
-  .stop-h{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--stop-h);border-bottom:1px solid var(--line)}
+
+  /* ---------- Route ---------- */
+  .stat{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;margin-bottom:12px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .stat.four{grid-template-columns:repeat(4,1fr)}
+  @media(max-width:640px){.stat.four{grid-template-columns:1fr 1fr}}
+  .stat div{background:var(--panel2);padding:8px 10px;min-width:0}
+  .stat b{display:block;font-size:16px;overflow-wrap:anywhere}
+  .stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+  .prog{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:13px}
+  .prog .bar{flex:1;margin:0}
+  .prog .bar i{background:var(--good)}
+  .warn{border-left:3px solid var(--warn);background:rgba(210,153,34,.13);padding:8px 10px;border-radius:6px;margin-bottom:10px;font-size:13px}
+  .stop{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel2)}
+  .stop.done .stop-h{border-bottom-color:transparent}
+  .stop.done .loc{color:var(--muted);text-decoration:line-through;text-decoration-thickness:1px}
+  .stop.done .num{background:var(--line);color:var(--muted);box-shadow:none}
+  .stop-h{display:flex;align-items:center;gap:4px;padding:3px 10px 3px 4px;background:var(--stop-h);border-bottom:1px solid var(--line)}
+  .stop.shut .stop-h{border-bottom:0}
+  .stop-h .fold{gap:12px}
   .num{width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-weight:800;display:grid;place-items:center;flex:none}
-  .stop-h .loc{font-weight:700}
-  .stop-h input[type=checkbox]{width:22px;height:22px;accent-color:var(--good)}
-  .stop-b{padding:8px 12px}
-  .act{display:flex;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:14px}
+  .stop-h .loc{font-weight:700;display:block}
+  .io{flex:none;text-align:right;font-size:12.5px;line-height:1.35;white-space:nowrap;color:var(--muted)}
+  .io span{display:block}
+  .tick{appearance:none;-webkit-appearance:none;flex:none;width:32px;height:32px;min-height:0;padding:0;margin:0 0 0 6px;display:grid;place-items:center;border:2px solid var(--muted);background:transparent;cursor:pointer}
+  .tick::after{content:'';width:7px;height:13px;margin-top:-3px;border-right:3px solid var(--good);border-bottom:3px solid var(--good);transform:rotate(45deg);opacity:0}
+  .tick:checked{border-color:var(--good)}
+  .tick:checked::after{opacity:1}
+  /* The leg between two stops */
+  .hop{display:flex;align-items:center;gap:12px;height:30px;padding-left:26px;font-size:12px;color:var(--muted)}
+  .hop::before{content:'';height:100%;border-left:2px dashed var(--line)}
+  .stop-b{padding:10px 12px}
+  .act{display:flex;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:14px}
   .act:last-child{border-bottom:0}
-  .goted{margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
-  .gotrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-  .gotc{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;min-width:76px}
-  .gotc button{min-width:30px;padding:4px 0}
-  .gotc b{min-width:20px;text-align:center}
-  .gotbtn{margin-top:6px}
-  .gotok{color:#4cc784;font-weight:600}
-  .extinfo{font-size:12.5px;padding:5px 8px;margin:-2px 0 6px;border-radius:6px;background:var(--panel2);border-left:3px solid var(--line)}
+  .goted{margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+  .gotrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .gotc{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;padding:6px;border:1px solid var(--line);border-radius:6px}
+  .gotc .flex{gap:4px;flex-wrap:nowrap}
+  .gotc button{min-width:34px;min-height:34px;padding:0}
+  .gotc b{min-width:22px;text-align:center;font-size:14px}
+  .gotbtn{margin-top:8px}
+  .gotok{color:var(--good);font-weight:600}
+  .extinfo{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-size:12.5px;padding:6px 10px;margin-bottom:4px;border-radius:6px;background:var(--panel);border-left:3px solid var(--line)}
   .extinfo.ext-ext{border-left-color:#4cc784}
   .extinfo.ext-station{border-left-color:#f4b63f}
   .extinfo.ext-ground{border-left-color:#c98a5a}
-  .linkbtn{background:none;border:0;padding:0 0 0 6px;color:var(--muted);text-decoration:underline;font-size:12px;cursor:pointer;min-height:0}
-  label.toggle{display:flex;align-items:center;gap:8px;margin:8px 0 2px;font-size:14px;color:var(--text);text-transform:none;letter-spacing:0;cursor:pointer}
-  label.toggle input{width:20px;height:20px;accent-color:var(--accent)}
-  #nextstop{position:sticky;top:0;z-index:30;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.45)}
-  .ns-in{max-width:1200px;margin:0 auto;padding:8px 12px 6px}
-  .ns-h{display:flex;align-items:center;gap:10px}
-  .ns-h .loc{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ns-label{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--accent2);font-weight:700}
-  .ns-done{padding:10px 16px;font-size:15px;white-space:nowrap}
-  .ns-sum{margin-top:6px;display:grid;gap:4px}
-  .ns-line{display:flex;gap:8px;align-items:flex-start;font-size:13.5px}
-  .ns-line .tag{margin-top:1px}
-  .ns-body{margin-top:8px;max-height:55vh;overflow-y:auto;padding-right:4px}
-  .ns-f{display:flex;gap:14px;margin-top:4px}
-  .ns-tabs{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}
-  .ns-tabs button{padding:5px 10px;font-size:12.5px}
-  .runh{font-weight:700;font-size:16px;color:var(--accent2);margin:6px 0 8px}
-  details.shiprun{border-top:2px solid var(--accent);margin-top:12px;padding-top:4px}
-  details.shiprun > summary{cursor:pointer}
-  .ns-f .linkbtn{padding:4px 0;font-size:12.5px}
-  body.has-next #results{position:static}
-  .stop.flash{box-shadow:0 0 0 2px var(--accent)}
-  .tag{font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;flex:none;align-self:flex-start;margin-top:2px}
-  .tag.un{background:#123821;color:var(--good)}
-  .tag.ld{background:var(--accent-bg);color:var(--accent2)}
-  .place{font-size:12px;margin-top:2px}
+  .tag{font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;flex:none;align-self:flex-start;margin-top:2px;color:#0b0b0b}
+  .place{font-size:12.5px;margin-top:2px}
   .p-front{color:var(--good)} .p-back{color:var(--blue)} .p-mid{color:var(--warn)} .p-any{color:var(--muted)}
   .bar{height:8px;background:var(--field);border-radius:4px;overflow:hidden;margin-top:6px}
   .bar i{display:block;height:100%;background:var(--accent)}
-  details summary{cursor:pointer;color:var(--muted);font-size:13px;margin:4px 0}
-  .money{color:var(--good)}
-  .legend{font-size:12px;color:var(--muted);margin:0 0 10px}
+  details summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0}
+  details.info{margin-top:12px;border-top:1px solid var(--line);padding-top:4px}
+  details.info p{margin:4px 0 8px}
+  details.hold summary{color:var(--accent2)}
+  .legend{font-size:12.5px;color:var(--muted);margin:0 0 12px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;margin:0 0 12px}
+  .chips span{display:inline-flex;align-items:center;gap:6px}
+  .chips i{width:12px;height:12px;border-radius:3px;display:inline-block}
+  .empty{text-align:center;padding:26px 12px;color:var(--muted)}
+  .empty svg{width:120px;height:56px;margin-bottom:8px}
+  .runh{font-weight:700;font-size:16px;color:var(--accent2);margin:6px 0 8px}
+  .shiprun{border-top:2px solid var(--accent);margin-top:14px;padding-top:6px}
+  .stop.flash{box-shadow:0 0 0 2px var(--accent)}
+
+  /* ---------- Next stop, pinned at the top ---------- */
+  #nextstop{position:sticky;top:0;z-index:30;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.45)}
+  .ns-in{max-width:1240px;margin:0 auto;padding:9px max(12px,env(safe-area-inset-right)) 4px max(12px,env(safe-area-inset-left))}
+  .ns-h{display:flex;align-items:center;gap:10px}
+  .ns-h .loc{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ns-label{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--accent2);font-weight:700}
+  .ns-done{padding:10px 16px;min-height:46px;white-space:nowrap}
+  .ns-sum{margin-top:7px;display:grid;gap:4px;max-height:26vh;overflow-y:auto}
+  .ns-line{display:flex;gap:8px;align-items:flex-start;font-size:13.5px}
+  .ns-line .tag{margin-top:1px}
+  .ns-body{margin-top:8px;max-height:55vh;overflow-y:auto;padding-right:4px}
+  .ns-h .ghost{min-height:46px;min-width:44px}
+  @media(max-width:640px){.ut{display:none}}
+  .ns-f{display:flex;gap:18px}
+  .ns-f .linkbtn{padding:7px 0}
+  .ns-tabs{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+
+  /* ---------- Cargo grid drawing ---------- */
   svg.grid{width:100%;max-width:560px;height:auto;display:block;margin:8px 0 2px}
   svg.grid .slot{fill:var(--field);stroke:var(--line);stroke-dasharray:3 3}
-  svg.grid .tick{stroke:var(--line);stroke-width:1}
+  svg.grid .tick-l{stroke:var(--line);stroke-width:1}
   svg.grid .hull{fill:var(--panel2);stroke:var(--accent);stroke-width:1.5}
   svg.grid .blade{stroke:var(--accent);stroke-width:5;stroke-linecap:round;opacity:.75}
   svg.grid .box{stroke:rgba(0,0,0,.55);stroke-width:1}
@@ -169,10 +258,6 @@
   svg.grid .b-lbl{font:700 11px system-ui,sans-serif;fill:#0b0b0b}
   svg.grid .g-name{font:700 11px system-ui,sans-serif;fill:var(--accent2);text-transform:uppercase;letter-spacing:.5px}
   svg.grid .g-end{font:10px system-ui,sans-serif;fill:var(--muted)}
-  .chips{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;margin:0 0 10px}
-  .chips span{display:inline-flex;align-items:center;gap:5px}
-  .chips i{width:12px;height:12px;border-radius:3px;display:inline-block}
-  details.hold summary{color:var(--accent2)}
 
   /* ---------- System character (subtle, on top of the colour themes) ---------- */
   .card,.stop{position:relative}
@@ -194,7 +279,7 @@
   body[data-theme=pyro] header h1 span{text-shadow:0 0 14px rgba(255,110,30,.45)}
   body[data-theme=pyro] .num{border-radius:3px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.35)}
   body[data-theme=pyro] input,body[data-theme=pyro] select,body[data-theme=pyro] button{border-radius:3px}
-  body[data-theme=pyro] .sysbar{border-radius:3px}
+  body[data-theme=pyro] .sysbar,body[data-theme=pyro] .sub,body[data-theme=pyro] .stat{border-radius:4px}
 
   /* Stanton: polished corporate mobiGlas. Fine HUD grid, glassy panels, hairline highlights, soft glow. */
   body[data-theme=stanton]{
@@ -212,7 +297,9 @@
   body[data-theme=stanton] .num{box-shadow:0 0 0 3px rgba(47,193,255,.18),0 0 12px rgba(47,193,255,.35)}
   body[data-theme=stanton] input,body[data-theme=stanton] select,body[data-theme=stanton] button{border-radius:8px}
   body[data-theme=stanton] input:focus,body[data-theme=stanton] select:focus{box-shadow:0 0 0 3px rgba(47,193,255,.15)}
-  body[data-theme=stanton] .sysbar{border-radius:10px}
+  body[data-theme=stanton] .sysbar{border-radius:11px}
+  body[data-theme=stanton] .sub,body[data-theme=stanton] .stat{border-radius:11px}
+  body[data-theme=stanton] label.toggle input{border-radius:11px}
 
   /* Nyx: remote and icy. Faint starfield, frosted panels with a cold rim of light. */
   body[data-theme=nyx]{
@@ -220,12 +307,15 @@
                radial-gradient(1.5px 1.5px at 70px 150px,rgba(127,227,214,.3),transparent),radial-gradient(1px 1px at 170px 120px,rgba(255,255,255,.2),transparent),
                var(--glow),var(--bg);background-size:200px 200px,200px 200px,200px 200px,200px 200px,auto,auto;background-attachment:fixed}
   body[data-theme=nyx] .card,body[data-theme=nyx] .stop{border-radius:12px}
+  body[data-theme=nyx] .sub,body[data-theme=nyx] .stat{border-radius:10px}
+  body[data-theme=nyx] .tick{border-radius:50%}
   body[data-theme=nyx] .card::before{border-top:1px solid rgba(127,227,214,.35);border-radius:inherit}
   body[data-theme=nyx] .card{background:linear-gradient(180deg,rgba(127,227,214,.04),transparent 100px),var(--panel)}
   body[data-theme=nyx]{font-family:'Jura',system-ui,sans-serif;font-weight:500}
   body[data-theme=nyx] b,body[data-theme=nyx] .stop-h .loc{font-weight:700}
   body[data-theme=nyx] header h1,body[data-theme=nyx] .sysbar button{font-family:'Michroma',system-ui,sans-serif;font-weight:400;letter-spacing:1px}
   body[data-theme=nyx] header h1{font-size:16px}
+  @media(max-width:640px){body[data-theme=nyx] header h1{font-size:14px;letter-spacing:.5px}}
   body[data-theme=nyx] .card h2{font-family:'Michroma',system-ui,sans-serif;font-weight:400;font-size:13px;background:linear-gradient(90deg,var(--accent2),var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:2px}
 
   /* Each system button wears its own system's font */
@@ -248,6 +338,8 @@
   <section id="form"></section>
   <section id="results"></section>
 </main>
+<footer>Contracts are saved on this device only, separately for each star system. Not affiliated with Cloud Imperium Games.</footer>
+<nav id="tabs" aria-label="View"></nav>
 
 <script>
 /* ---------- Static data (edit freely) ---------- */
@@ -411,7 +503,7 @@ const uid = () => Math.random().toString(36).slice(2,9);
 const newPickup = () => ({id:uid(), pickup:''});
 const newDrop = () => ({id:uid(), dropoff:'', material:'', scu:'', pickups:[newPickup()]});
 const newContract = () => ({id:uid(), name:'', payout:'', scu:'', maxBox:'', drops:[newDrop()]});
-const newWs = () => ({contracts:[newContract()], start:'', start2:'', customLocs:{}, done:{}, doneHash:'', done2:{}, doneHash2:''});
+const newWs = () => ({contracts:[newContract()], start:'', start2:'', customLocs:{}, acts:[{}, {}]});
 function defaults(){
   return {system:'pyro', shipId:'raft', ships:JSON.parse(JSON.stringify(DEFAULT_SHIPS)), ws:{}, extOv:{}};
 }
@@ -420,7 +512,9 @@ try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY)||'null'
 // One workspace (contracts, start, your own locations) per star system; ships are shared.
 if(S.contracts){ S.ws.pyro = {contracts:S.contracts, start:S.start || '', customLocs:S.customLocs || {}, done:{}, doneHash:''};
   delete S.contracts; delete S.start; delete S.customLocs; delete S.done; delete S.doneHash; }
-SYSTEM_ORDER.forEach(id => { if(!S.ws[id]) S.ws[id] = newWs(); });
+if(!S.ws) S.ws = {};
+if(!Array.isArray(S.ships) || !S.ships.length) S.ships = JSON.parse(JSON.stringify(DEFAULT_SHIPS));
+SYSTEM_ORDER.forEach(id => { S.ws[id] = {...newWs(), ...(S.ws[id] || {})}; });
 if(!SYSTEMS[S.system]) S.system = 'pyro';
 if(!S.extOv) S.extOv = {};
 if(!S.seenShips) S.seenShips = ['raft', 'hullb'];
@@ -440,10 +534,14 @@ const ship = () => S.ships.find(s => s.id === S.shipId) || S.ships[0];
 const shipB = () => S.ships.find(s => s.id === S.shipB) || S.ships.find(s => s.id !== ship().id) || ship();
 const multi = () => !!S.multi;
 const fleet = () => multi() ? [ship(), shipB()] : [ship()];
-const fleetMaxBox = () => Math.min(...fleet().map(s => num(s.maxBox) || 32));
-const RUNKEY = [{start:'start', done:'done', hash:'doneHash'}, {start:'start2', done:'done2', hash:'doneHash2'}];
-const startOf = r => W[RUNKEY[r].start] || '';
-const doneOf = r => W[RUNKEY[r].done] || (W[RUNKEY[r].done] = {});
+const fleetMaxBox = () => Math.max(1, Math.min(...fleet().map(s => num(s.maxBox) || 32)));
+const startOf = r => W[r ? 'start2' : 'start'] || '';
+// Ticked stops are remembered as the loads and unloads done there, not as stop numbers, so changing a
+// contract or entering boxes mid-run keeps the progress even if the stop order changes.
+const actKey = (kind, id, loc) => kind + ':' + id + '@' + norm(loc);
+const stopKeys = s => [...s.picked.map(id => actKey('P', id, s.loc)), ...s.delivered.map(id => actKey('D', id, s.loc))];
+const isDone = (r, s) => stopKeys(s).every(k => W.acts[r][k]);
+const setDone = (r, s, on) => stopKeys(s).forEach(k => { if(on) W.acts[r][k] = 1; else delete W.acts[r][k]; });
 const placeById = id => SYS.places.find(p => p.id === id);
 function gm(a, b){   // distance in Gm between two orbit codes
   let i = SYS.gmIdx[a], j = SYS.gmIdx[b];
@@ -488,6 +586,11 @@ function dist(a, b){
   if(A.code === B.code) return A.id === B.id ? 0.5 : 1;
   return gm(A.code, B.code) ?? UNKNOWN_GM;
 }
+function distKnown(a, b){
+  if(norm(a) === norm(b)) return true;
+  const A = placeOf(a), B = placeOf(b);
+  return !!A && !!B && (A.code === B.code || gm(A.code, B.code) !== null);
+}
 // As many of the largest allowed box as possible, then smaller and smaller boxes for the rest.
 function boxList(scu, maxBox){
   let left = Math.round(scu); const out = [];
@@ -528,7 +631,22 @@ function migrate(){
     c.drops.forEach(d => { if(d.material === undefined) d.material = ''; if(d.scu === undefined) d.scu = ''; d.pickups.forEach(p => delete p.scu); });
   });
   delete S.trades; delete S.budget; delete S.mode;
+  // Ticks used to be stop numbers tied to a snapshot of the route: turn them into actions
+  [['done', 'doneHash'], ['done2', 'doneHash2']].forEach(([dk, hk], r) => {
+    try { JSON.parse(W[hk])[1].forEach(([loc, picked, delivered], i) => { if(W[dk][i]) setDone(r, {loc, picked, delivered}, true); }); } catch(e){ /* nothing ticked */ }
+    delete W[dk]; delete W[hk];
+  });
   for(const k in W.customLocs) if(W.customLocs[k] && !placeById(W.customLocs[k])) W.customLocs[k] = '';
+}
+
+// Forget ticks of deleted contracts and mistyped places nothing uses any more.
+const usedLocs = () => new Set([W.start, W.start2, ...W.contracts.flatMap(c => c.drops.flatMap(d => [d.dropoff, ...d.pickups.map(p => p.pickup)]))].map(norm));
+function tidy(){
+  const pids = new Set(W.contracts.flatMap(c => c.drops.flatMap(d => d.pickups.map(p => p.id))));
+  W.acts.forEach(a => { for(const k in a) if(!pids.has(k.slice(2).split(/[_@]/)[0])) delete a[k]; });
+  if(!SYS.places.length) return;   // no built-in list here, so keep everything the user typed
+  const used = usedLocs();
+  for(const k in W.customLocs) if(!W.customLocs[k] && !used.has(norm(k))) delete W.customLocs[k];
 }
 
 /* ---------- Contracts -> cargo legs ---------- */
@@ -550,9 +668,11 @@ function legsOf(c){
   if(rest.length) split(rest, Math.max(0, num(c.scu) - own.reduce((a,d) => a + num(d.scu), 0)));
   return legs;
 }
+const MAX_TRIPS = 200;   // a mistyped amount must not freeze the page
 function buildTasks(){
   // With two ships a leg is split into trips by the bigger hold, and boxes use the smaller max box size.
-  const cap = Math.max(...fleet().map(s => num(s.scu))), tasks = [], warnings = [];
+  const cap = Math.max(0, Math.floor(Math.max(...fleet().map(s => num(s.scu))))), tasks = [], warnings = [];
+  if(!cap) return {tasks, warnings:['Set the cargo capacity of your ship under "Edit ships" to get a route.'], cap};
   const shipMax = fleetMaxBox();
   W.contracts.forEach((c, ci) => {
     const cname = c.name.trim() || `Contract ${ci+1}`;
@@ -574,19 +694,22 @@ function buildTasks(){
       const t = {id:p.id, pid:p.id, cid:c.id, did:d.id, got, group:cname, contract:cname, maxBox, pickup:p.pickup, dropoff:d.dropoff, scu, material:(d.material||'').trim(),
                  label:`${cname}: ${displayLoc(p.pickup)} → ${displayLoc(d.dropoff)}`};
       if(norm(t.pickup) === norm(t.dropoff)){ warnings.push(`${t.label} has the same pickup and dropoff, so it was skipped.`); return; }
-      if(cap > 0 && t.scu > cap){
-        const parts = Math.ceil(t.scu / cap);
-        warnings.push(`${t.label}: ${fmt(t.scu)} SCU is more than the ${fmt(cap)} SCU the ship holds, so it is split into ${parts} trips.`);
+      const big = got ? got.filter(b => b > cap) : [];
+      if(big.length){ warnings.push(`${t.label}: a ${big[0]} SCU box doesn't fit in a ${fmt(cap)} SCU hold, so this pickup is left out of the route.`); return; }
+      if(t.scu > cap){
+        let parts = Math.ceil(t.scu / cap);
+        if(parts > MAX_TRIPS){ warnings.push(`${t.label}: ${fmt(t.scu)} SCU would take ${fmt(parts)} trips, so it is left out. Check the amount.`); return; }
         if(got){   // share the real boxes out over the trips, filling each trip in turn
           const trips = []; let cur = [], sum = 0;
           got.forEach(b => { if(sum + b > cap && cur.length){ trips.push(cur); cur = []; sum = 0; } cur.push(b); sum += b; });
-          trips.push(cur);
+          trips.push(cur); parts = trips.length;
           trips.forEach((bx, i) => tasks.push({...t, id:t.id + '_' + (i+1), boxes:bx, scu:bx.reduce((a,b) => a + b, 0), group:`${cname} (trip ${i+1}/${trips.length})`}));
         } else {
           let left = t.scu;
           for(let i = 1; i <= parts; i++){ const s = Math.min(cap, left); left -= s;
             tasks.push({...t, id:t.id + '_' + i, scu:s, group:`${cname} (trip ${i}/${parts})`}); }
         }
+        warnings.push(`${t.label}: ${fmt(t.scu)} SCU is more than the ${fmt(cap)} SCU the ship holds, so it is split into ${parts} trips.`);
       } else { if(got) t.boxes = got; tasks.push(t); }
     });
   });
@@ -637,17 +760,25 @@ const fleetCache = {key:null, res:null};
 function planFleet(tasks, caps, starts){
   const key = JSON.stringify([SYS.id, caps, starts, W.customLocs, tasks.map(t => [t.id, t.pickup, t.dropoff, t.scu])]);
   if(fleetCache.key === key) return fleetCache.res;
+  const keep = (sets, paths) => { const res = {sets, paths}; fleetCache.key = key; fleetCache.res = res; return res; };
+  const route = (sub, k) => !sub.length ? [] : sub.length <= 30 ? planRouteFast(sub, caps[k], starts[k]) : planRouteSlow(sub, caps[k], starts[k]);
+  if(W.fleet && W.fleet.key === key){
+    const sets = [0, 1].map(k => tasks.filter(t => (W.fleet.b.includes(t.id) ? 1 : 0) === k));
+    return keep(sets, sets.map(route));
+  }
+  const pin = tasks.map(t => [0, 1].find(k => W.acts[k][actKey('P', t.id, t.pickup)]));   // already picked up by this ship
   const n = tasks.length, memo = new Map(), deadline = Date.now() + 4000;
   const plan = (k, set) => {
     const ids = set.slice().sort((a, b) => a - b), mk = k + ':' + ids.join(',');
     let r = memo.get(mk);
     if(!r){ const sub = ids.map(i => tasks[i]);
-      const path = !sub.length ? [] : sub.length <= 30 ? planRouteFast(sub, caps[k], starts[k]) : planRouteSlow(sub, caps[k], starts[k]);
+      const path = route(sub, k);
       r = {path, cost:pathCost(path, starts[k])}; memo.set(mk, r); }
     return r;
   };
   const score = sets => { const a = plan(0, sets[0]).cost, b = plan(1, sets[1]).cost; return Math.max(a, b) + 0.1 * (a + b); };
-  const fits = (k, i) => tasks[i].scu <= caps[k] + 1e-9;
+  const holds = (k, i) => tasks[i].scu <= caps[k] + 1e-9;
+  const fits = (k, i) => holds(k, i) && (pin[i] === undefined || pin[i] === k || !holds(pin[i], i));
   const improve = sets => {
     let cur = score(sets), again = true;
     while(again && Date.now() < deadline){
@@ -676,9 +807,9 @@ function planFleet(tasks, caps, starts){
   // start 2: everything on the bigger ship
   const big = caps[1] > caps[0] ? 1 : 0, solo = [[], []]; solo[big] = [...Array(n).keys()].filter(i => fits(big, i)); solo[1 - big] = [...Array(n).keys()].filter(i => !fits(big, i));
   const alt = improve(solo); if(alt.cur < best.cur - 1e-6) best = alt;
-  const res = {sets:best.sets.map(set => set.slice().sort((a, b) => a - b).map(i => tasks[i])), paths:[plan(0, best.sets[0]).path, plan(1, best.sets[1]).path]};
-  fleetCache.key = key; fleetCache.res = res;
-  return res;
+  const sets2 = best.sets.map(set => set.slice().sort((a, b) => a - b).map(i => tasks[i]));
+  W.fleet = {key, b:sets2[1].map(t => t.id)}; save();
+  return keep(sets2, [plan(0, best.sets[0]).path, plan(1, best.sets[1]).path]);
 }
 function planRouteFast(tasks, cap, start){
   const n = tasks.length;
@@ -779,12 +910,18 @@ function placements(path){
 }
 
 /* ---------- Rendering: form ---------- */
-function field(lbl, attrs, cls=''){ return `<div class="${cls}"><label>${lbl}</label><input ${attrs}></div>`; }
+let fid = 0;   // links each label to its field
+function field(lbl, attrs, cls=''){ const id = 'f' + (++fid); return `<div class="${cls}"><label for="${id}">${lbl}</label><input id="${id}" ${attrs}></div>`; }
+// Open/closed sections the user changed by hand, so a redraw keeps them as they were
+const folds = new Map();
+const isOpen = (k, def) => folds.has(k) ? folds.get(k) : def;
+const det = (k, cls, sum, body, def) => `<details class="${cls}" data-k="${esc(k)}" ${isOpen(k, def) ? 'open' : ''}><summary>${sum}</summary>${body}</details>`;
 
 // Location field: a text box that opens a filterable list grouped by stations / ground / your own places.
 function locPicker(lbl, attrs, key, value, placeholder){
-  return `<div><label>${lbl}</label><div class="combo">
-    <input ${attrs} data-combo="${key}" value="${esc(displayLoc(value))}" placeholder="${esc(placeholder)}"
+  const id = 'f' + (++fid);
+  return `<div><label for="${id}">${lbl}</label><div class="combo">
+    <input id="${id}" ${attrs} data-combo="${key}" value="${esc(displayLoc(value))}" placeholder="${esc(placeholder)}"
       autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list">
     <div class="combo-list" hidden></div></div></div>`;
 }
@@ -795,20 +932,20 @@ function locSections(){
   SYS.places.forEach(p => { const n = Object.keys(SYS.ground).filter(k => SYS.ground[k] === p.id).sort();
     if(n.length) secs.push({title:'Ground · ' + p.name, names:n}); });
   const mine = Object.keys(W.customLocs).sort();
-  if(mine.length) secs.push({title:'Your locations', names:mine, sub:true});
+  if(mine.length) secs.push({title:'Your locations', names:mine, sub:true, mine:true});
   return secs;
 }
 let combo = {el:null, items:[], idx:-1};
 function openCombo(el, filter){
   const list = el.parentNode.querySelector('.combo-list');
   const words = filter ? norm(el.value).split(/\s+/).filter(Boolean) : [];
-  const items = []; let h = '';
+  const items = [], used = usedLocs(); let h = '';
   locSections().forEach(sec => {
     const hits = sec.names.filter(n => { const hay = (n + ' ' + sec.title + ' ' + (placeOf(n)?.name || '')).toLowerCase(); return words.every(w => hay.includes(w)); });
     if(!hits.length) return;
     h += `<div class="combo-sec">${esc(sec.title)}</div>`;
     hits.forEach(n => { const pl = sec.sub && placeOf(n);
-      h += `<div class="combo-opt" data-i="${items.length}">${esc(n)}${pl ? `<span class="where">${esc(pl.name)}</span>` : ''}</div>`; items.push(n); });
+      h += `<div class="combo-opt" data-i="${items.length}"><span>${esc(n)}</span>${pl ? `<span class="where">${esc(pl.name)}</span>` : ''}${sec.mine && !used.has(norm(n)) ? `<span class="combo-del" data-del="${esc(n)}" title="Forget this location">✕</span>` : ''}</div>`; items.push(n); });
   });
   if(!items.length && !el.value.trim() && !locSections().length) h = `<div class="combo-empty">No ${esc(SYS.name)} locations built in yet. Type a name to add one.</div>`;
   else if(!items.length) h = el.value.trim() ? `<div class="combo-empty">No match. Press Enter or tap away to use “${esc(el.value.trim())}” as a new location.</div>` : '';
@@ -826,19 +963,27 @@ function commitCombo(el){
   const v = el.value.trim();
   let name = '';
   if(v){
-    name = Object.keys(SYS.known).find(k => norm(k) === norm(v)) || Object.keys(W.customLocs).find(k => norm(k) === norm(v)) || v;
+    name = Object.keys(SYS.known).find(k => norm(k) === norm(v)) || Object.keys(W.customLocs).find(k => norm(k) === norm(v));
+    if(!name && v.length > 2){   // "everus" can only mean Everus Harbor
+      const words = norm(v).split(/\s+/), hits = Object.keys(SYS.known).filter(k => words.every(w => norm(k).includes(w)));
+      if(hits.length === 1) name = hits[0];
+    }
+    name = name || v;
     if(!(name in SYS.known) && !(name in W.customLocs)) W.customLocs[name] = '';
   }
   el.value = name;
-  setField(el.dataset, name); save(); renderResults(); updateHints();
+  const before = JSON.stringify([W.contracts, W.start, W.start2]);
+  setField(el.dataset, name);
+  if(JSON.stringify([W.contracts, W.start, W.start2]) === before) return;   // nothing changed: don't redraw
+  tidy(); save(); refresh(); updateHints();
 }
 function chooseCombo(el, name){ el.value = name; closeCombo(el); el.blur(); }
 
 function renderForm(){
   const sh = ship(), mult = multi(), shB = shipB();
-  const shipSel = (act, cur, lbl) => `<div><label>${lbl}</label><select data-act="${act}">${S.ships.map(s => `<option value="${s.id}" ${s.id===cur.id?'selected':''}>${esc(s.name)} — ${fmt(num(s.scu))} SCU</option>`).join('')}</select></div>`;
-  let h = `<div class="card"><h2>${mult ? 'Ships' : 'Ship'}</h2>
-      <label class="toggle"><input type="checkbox" data-act="multi" ${mult ? 'checked' : ''}> Haul with two ships (the contracts are shared between them)</label>
+  const shipSel = (act, cur, lbl) => { const id = 'f' + (++fid); return `<div><label for="${id}">${lbl}</label><select id="${id}" data-act="${act}">${S.ships.map(s => `<option value="${s.id}" ${s.id===cur.id?'selected':''}>${esc(s.name)} — ${fmt(num(s.scu))} SCU</option>`).join('')}</select></div>`; };
+  const sw = (act, on, lbl) => `<label class="toggle"><input type="checkbox" role="switch" data-act="${act}" ${on ? 'checked' : ''}>${lbl}</label>`;
+  let h = `<div class="card"><div class="card-h"><h2>${mult ? 'Ships' : 'Ship'}</h2></div>
       <div class="row g2">
         ${shipSel('ship', sh, mult ? 'Ship A' : 'Ship')}
         ${locPicker(mult ? 'Ship A starts at (optional)' : 'Starting location (optional)', `data-k="start"`, 'start', W.start, 'Where you are now')}
@@ -847,63 +992,84 @@ function renderForm(){
         ${shipSel('shipb', shB, 'Ship B')}
         ${locPicker('Ship B starts at (optional)', `data-k="start2"`, 'start2', W.start2 || '', 'Where it is now')}
       </div>` : ''}
-      <label class="toggle"><input type="checkbox" data-act="shownext" ${S.showNext !== false ? 'checked' : ''}> Pin the next stop at the top</label>
-      ${fleet().some(x => GRID_LAYOUTS[x.id]) ? `<label class="toggle"><input type="checkbox" data-act="showgrid" ${S.showGrid !== false ? 'checked' : ''}> Show cargo grid after each stop</label>` : ''}
-      <details><summary>Edit ships / add another ship</summary>
-        ${S.ships.map(s => `<div class="row" style="grid-template-columns:1.4fr .8fr .8fr auto;margin-bottom:6px">
+      <div class="opts">
+        ${sw('multi', mult, 'Two ships')}
+        ${sw('shownext', S.showNext !== false, 'Pin next stop')}
+        ${fleet().some(x => GRID_LAYOUTS[x.id]) ? sw('showgrid', S.showGrid !== false, 'Cargo grid') : ''}
+      </div>
+      ${det('ships', '', 'Edit ships / add another ship', `
+        ${S.ships.map(s => `<div class="shiprow">
           ${field('Name', `data-ship="${s.id}" data-f="name" value="${esc(s.name)}"`)}
-          ${field('Capacity SCU', `type="number" inputmode="numeric" data-ship="${s.id}" data-f="scu" value="${esc(s.scu)}"`)}
-          ${field('Max box SCU', `type="number" inputmode="numeric" data-ship="${s.id}" data-f="maxBox" value="${esc(s.maxBox)}"`)}
-          <button class="x" data-act="delship" data-id="${s.id}" ${S.ships.length<2?'disabled':''} title="Remove ship">✕</button>
+          ${field('Capacity', `type="number" min="0" inputmode="numeric" data-ship="${s.id}" data-f="scu" value="${esc(s.scu)}"`)}
+          ${field('Max box', `type="number" min="1" inputmode="numeric" data-ship="${s.id}" data-f="maxBox" value="${esc(s.maxBox)}"`)}
+          <button class="x" data-act="delship" data-id="${s.id}" ${S.ships.length<2?'disabled':''} title="Remove ship" aria-label="Remove ${esc(s.name)}">✕</button>
         </div>`).join('')}
-        <div class="flex"><button data-act="addship">+ Add ship</button><button class="ghost" data-act="resetships">Reset to defaults</button></div>
-        <p class="small muted">Capacities change between patches. If the game shows something different, fix it here.</p>
-      </details>
+        <div class="flex"><button class="small" data-act="addship">+ Add ship</button><button class="ghost small" data-act="resetships">Reset to defaults</button></div>
+        <p class="small muted">Both numbers are in SCU. Capacities change between patches, so if the game shows something different, fix it here.</p>`, false)}
     </div>
-    <div class="card"><h2>Contracts</h2>
+    <div class="card"><div class="card-h"><h2>Contracts</h2><button class="ghost small" data-act="clear">Clear all</button></div>
     ${SYS.places.length ? '' : `<div class="warn">No ${esc(SYS.name)} locations are built in yet. Type any location name and it's saved for ${esc(SYS.name)}. The stop order can't use real distances here until ${esc(SYS.name)} data is added.</div>`}`;
 
   W.contracts.forEach((c, ci) => {
     h += `<div class="sub">
+      <div class="c-h">
+        <button class="fold" data-act="cfold" data-c="${c.id}" aria-expanded="${!c.fold}"><i class="chev"></i><span class="c-t" data-sum="${c.id}" data-n="${ci+1}"></span></button>
+        <button class="x" data-act="delcontract" data-id="${c.id}" title="Remove contract" aria-label="Remove contract ${ci+1}">✕</button>
+      </div>`;
+    if(c.fold){ h += `</div>`; return; }
+    h += `<div class="c-b">
       <div class="row head">
         ${field('Contract name', `data-c="${c.id}" data-f="name" value="${esc(c.name)}" placeholder="Contract ${ci+1}"`, 'name')}
-        ${field('Total SCU', `type="number" inputmode="numeric" data-c="${c.id}" data-f="scu" value="${esc(c.scu)}"`)}
-        ${field('Payout (k aUEC)', `type="number" inputmode="decimal" data-c="${c.id}" data-f="payout" value="${esc(c.payout)}" placeholder="750 = 750k"`)}
-        <div><label>Max box (SCU)</label><select data-c="${c.id}" data-f="maxBox">
-          <option value="">Ship max (${fleetMaxBox()})</option>
-          ${BOX_SIZES.filter(b => b <= fleetMaxBox()).map(b => `<option value="${b}" ${String(c.maxBox) === String(b) ? 'selected' : ''}>${b}</option>`).join('')}
+        ${field('Total SCU', `type="number" min="0" inputmode="numeric" data-c="${c.id}" data-f="scu" value="${esc(c.scu)}" placeholder="0"`)}
+        ${field('Payout (k)', `type="number" min="0" inputmode="decimal" data-c="${c.id}" data-f="payout" value="${esc(c.payout)}" placeholder="750 = 750k"`)}
+        <div><label for="mb${c.id}">Max box</label><select id="mb${c.id}" data-c="${c.id}" data-f="maxBox">
+          <option value="">Ship: ${fleetMaxBox()}</option>
+          ${BOX_SIZES.filter(b => b <= fleetMaxBox()).map(b => `<option value="${b}" ${String(c.maxBox) === String(b) ? 'selected' : ''}>${b} SCU</option>`).join('')}
         </select></div>
-        <button class="x" data-act="delcontract" data-id="${c.id}" title="Remove contract">✕</button>
       </div>
       ${c.drops.map((d, di) => `<div class="drop">
         <div class="row droprow${c.drops.length > 1 ? ' multi' : ''}">
-          ${locPicker(`Dropoff ${c.drops.length > 1 ? di+1 : ''}`, `data-c="${c.id}" data-d="${d.id}" data-f="dropoff"`, 'd:' + d.id, d.dropoff, 'Type or choose dropoff…')}
+          ${locPicker(`Dropoff${c.drops.length > 1 ? ' ' + (di+1) : ''}`, `data-c="${c.id}" data-d="${d.id}" data-f="dropoff"`, 'd:' + d.id, d.dropoff, 'Where it goes')}
           ${field('Material (optional)', `data-c="${c.id}" data-d="${d.id}" data-f="material" value="${esc(d.material)}" placeholder="e.g. Scrap"`)}
-          ${c.drops.length > 1 ? field('SCU for this dropoff (optional)', `type="number" inputmode="numeric" data-c="${c.id}" data-d="${d.id}" data-f="scu" value="${esc(d.scu)}" placeholder="auto"`, 'dropscu') : ''}
-          <button class="x" data-act="deldrop" data-c="${c.id}" data-id="${d.id}" title="Remove dropoff">✕</button>
+          ${c.drops.length > 1 ? field('SCU here (optional)', `type="number" min="0" inputmode="numeric" data-c="${c.id}" data-d="${d.id}" data-f="scu" value="${esc(d.scu)}" placeholder="auto"`, 'dropscu') : ''}
+          ${c.drops.length > 1 ? `<button class="x" data-act="deldrop" data-c="${c.id}" data-id="${d.id}" title="Remove dropoff" aria-label="Remove dropoff ${di+1}">✕</button>` : ''}
         </div>
-        ${d.pickups.map(p => `<div class="row pick">
-          ${locPicker('Pickup from', `data-c="${c.id}" data-d="${d.id}" data-p="${p.id}" data-f="pickup"`, 'p:' + p.id, p.pickup, 'Type or choose pickup…')}
+        ${d.pickups.map((p, pi) => `<div class="row pick">
+          ${locPicker(`Pickup${d.pickups.length > 1 ? ' ' + (pi+1) : ''}`, `data-c="${c.id}" data-d="${d.id}" data-p="${p.id}" data-f="pickup"`, 'p:' + p.id, p.pickup, 'Where you collect it')}
           <div class="hint" data-hint="${p.id}"></div>
-          <button class="x" data-act="delpick" data-c="${c.id}" data-d="${d.id}" data-id="${p.id}" title="Remove pickup">✕</button>
+          ${d.pickups.length > 1 ? `<button class="x" data-act="delpick" data-c="${c.id}" data-d="${d.id}" data-id="${p.id}" title="Remove pickup" aria-label="Remove pickup ${pi+1}">✕</button>` : ''}
         </div>`).join('')}
-        <button class="ghost small" style="margin-left:12px" data-act="addpick" data-c="${c.id}" data-d="${d.id}">+ Add pickup for this dropoff</button>
+        <button class="dash small" data-act="addpick" data-c="${c.id}" data-d="${d.id}">+ Pickup</button>
       </div>`).join('')}
-      <button data-act="adddrop" data-c="${c.id}">+ Add dropoff</button>
-    </div>`;
+      <button class="dash small" data-act="adddrop" data-c="${c.id}">+ Dropoff</button>
+    </div></div>`;
   });
-  h += `<p class="small muted">The total SCU is split evenly across every pickup → dropoff pair. On contracts with several dropoffs you can enter the SCU for a dropoff: that amount is split over just its pickups, and dropoffs left blank share what remains of the total. The ≈ figure next to each pickup is its share.</p>
-    <div class="flex"><button class="primary" data-act="addcontract">+ Add contract</button><span class="spacer"></span><button class="ghost" data-act="clear">Clear all</button></div></div>`;
-  document.getElementById('form').innerHTML = h;
+  h += `<button class="primary wide" data-act="addcontract">+ Add contract</button>
+    ${det('how-scu', 'info', 'How SCU is shared between pickups', `<p class="small muted">The total SCU is split evenly across every pickup → dropoff pair. On contracts with several dropoffs you can enter the SCU for a dropoff: that amount is split over just its pickups, and dropoffs left blank share what remains of the total. The ≈ figure next to each pickup is its share.</p>`, false)}</div>`;
+  // Redrawing replaces the field being used, so put the cursor back where it was
+  const form = document.getElementById('form'), a = document.activeElement, was = form.contains(a) && a.tagName !== 'BUTTON' ? a : null;
+  const sel = was && was.tagName.toLowerCase() + ['act','k','c','d','p','f','ship'].map(k => was.dataset[k] === undefined ? `:not([data-${k}])` : `[data-${k}="${was.dataset[k]}"]`).join('');
+  const typed = was && was.dataset.combo ? was.value : null;
+  form.innerHTML = h;
   updateHints();
+  const el = sel && form.querySelector(sel);
+  if(el){ if(typed !== null) el.value = typed; quiet = true; el.focus({preventScroll:true}); quiet = false; }
 }
+let quiet = false;   // true while focus is being restored, so the location list doesn't pop open
 function updateHints(){
   W.contracts.forEach(c => {
     const legs = legsOf(c), byP = {};
+    const t = document.querySelector(`[data-sum="${c.id}"]`);
+    if(t){   // contract heading: name plus a one-line summary
+      const uniq = l => [...new Set(l.map(x => displayLoc(x)).filter(Boolean))], to = uniq(c.drops.map(d => d.dropoff)), from = uniq(c.drops.flatMap(d => d.pickups.map(p => p.pickup)));
+      const scu = num(c.scu) > 0 ? num(c.scu) : legs.reduce((a, l) => a + l.scu, 0), few = (l, w) => l.length > 1 ? `${l.length} ${w}s` : l[0];
+      const bits = [scu ? fmt(scu) + ' SCU' : '', num(c.payout) > 0 ? num(c.payout).toLocaleString() + 'k' : '', from.length || to.length ? `${few(from, 'pickup') || '?'} → ${few(to, 'dropoff') || '?'}` : ''].filter(Boolean);
+      t.innerHTML = `<b>${esc(c.name.trim() || 'Contract ' + t.dataset.n)}</b><span>${esc(bits.join(' · ') || 'Not filled in yet')}</span>`;
+    }
     legs.forEach(l => byP[l.p.id] = l.scu);
     c.drops.forEach(d => d.pickups.forEach(p => {
       const el = document.querySelector(`[data-hint="${p.id}"]`);
-      if(el) el.textContent = byP[p.id] ? (p.got ? `✓ ${fmt(byP[p.id])} SCU picked up` : `≈ ${fmt(byP[p.id])} SCU`) : '';
+      if(el) el.textContent = byP[p.id] ? (gotList(p) ? `✓ ${fmt(byP[p.id])} SCU picked up` : `≈ ${fmt(byP[p.id])} SCU`) : '';
     }));
   });
 }
@@ -930,7 +1096,8 @@ function findPos(b, size, L){
 }
 // Put boxes (already sorted: comes-off-last first) into the hardest-to-reach slots first,
 // keeping a contract leg's boxes together where possible. Returns false if something doesn't fit.
-function packInto(bays, boxes, L, onlySide){
+// With `skipped` (an array), boxes that don't fit are collected there and the rest is still placed.
+function packInto(bays, boxes, L, onlySide, skipped){
   let prefer = null;
   if(L.outsideIn && !onlySide){
     // One side of the ship per pickup: try to put everything picked up here on a single side, the lighter
@@ -945,7 +1112,7 @@ function packInto(bays, boxes, L, onlySide){
   }
   for(const box of boxes){
     const fits = bays.map(b => ({b, p:findPos(b, box.size, L)})).filter(x => x.p >= 0 && (!onlySide || x.b.side === onlySide));
-    if(!fits.length) return false;
+    if(!fits.length){ if(skipped){ skipped.push(box); continue; } return false; }
     const zoned = box.zone ? fits.filter(x => x.b.zone === box.zone) : [];
     const pool = zoned.length ? zoned : fits;
     if(L.outsideIn){
@@ -972,24 +1139,25 @@ function zoneOf(t){
   return up ? 'upper' : 'lower';
 }
 function simulateGrid(path, byId, offAt, L){
-  let bays = layoutBays(L);
+  let bays = layoutBays(L), left = [];   // left = boxes aboard that didn't fit the drawing
   return path.map(s => {
     const gone = new Set(s.delivered);
+    left = left.filter(x => !gone.has(x.task));
     bays.forEach(b => { b.boxes = b.boxes.filter(x => !gone.has(x.task)); b.boxes.forEach(x => x.isNew = false); });
     const incoming = [];
     s.picked.forEach(id => byId[id].boxes.forEach(size => incoming.push({size, task:id, off:offAt[id], isNew:true, zone:L.zones ? zoneOf(byId[id]) : null})));
     const order = (a, b) => b.off - a.off || b.size - a.size;
     incoming.sort(order);
-    let reshuffle = false, overflow = false;
+    let reshuffle = false;
     const trial = bays.map(b => ({...b, boxes:[...b.boxes]}));
-    if(packInto(trial, incoming, L)) bays = trial;
+    if(packInto(trial, left.concat(incoming).sort(order), L)){ bays = trial; left = []; }
     else {
       reshuffle = true;
-      const everything = bays.flatMap(b => b.boxes).concat(incoming).sort(order);
-      bays = layoutBays(L);
-      if(!packInto(bays, everything, L)) overflow = true;
+      const everything = bays.flatMap(b => b.boxes).concat(left, incoming).sort(order);
+      bays = layoutBays(L); left = [];
+      if(!packInto(bays, everything, L)){ bays = layoutBays(L); packInto(bays, everything, L, null, left); }
     }
-    return {bays:bays.map(b => ({...b, boxes:b.boxes.map(x => ({...x}))})), reshuffle, overflow};
+    return {bays:bays.map(b => ({...b, boxes:b.boxes.map(x => ({...x}))})), reshuffle, overflow:left.reduce((a, x) => a + x.size, 0)};
   });
 }
 function drawGrid(snap, L, colorOf, byId){
@@ -1030,7 +1198,7 @@ function drawGrid(snap, L, colorOf, byId){
     snap.bays.filter(b => b.g === gi).forEach(b => {
       const x = ox + b.c * (BW + GAP), y = oy + HEAD + b.r * (BH + GAP);
       svg += `<rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="4" class="slot"/>`;
-      for(let k = L.cell; k < b.slot; k += L.cell) svg += `<line x1="${x + k / b.slot * BW}" y1="${y + 3}" x2="${x + k / b.slot * BW}" y2="${y + BH - 3}" class="tick"/>`;
+      for(let k = L.cell; k < b.slot; k += L.cell) svg += `<line x1="${x + k / b.slot * BW}" y1="${y + 3}" x2="${x + k / b.slot * BW}" y2="${y + BH - 3}" class="tick-l"/>`;
       const u = BW / b.slot;   // width of 1 SCU along the bar
       const mir = !!g.mirror;  // mirrored bars run right to left
       b.boxes.forEach(box => {
@@ -1059,35 +1227,47 @@ function runsFor(tasks, cap){
   return ships.map((sh, r) => ({r, sh, cap:caps[r], start:starts[r], tasks:f.sets[r], path:f.paths[r]}));
 }
 const runName = (run, mult) => mult ? `Ship ${'AB'[run.r]} · ${run.sh.name}` : '';
-const travelOf = run => { let t = 0; run.path.forEach((s, i) => t += dist(i === 0 ? (run.start.trim() ? run.start : null) : run.path[i-1].loc, s.loc)); return t; };
+// Known travel only; `sure` is false when some hop involves a place whose position isn't known.
+function travelOf(run){
+  let gm = 0, sure = true;
+  run.path.forEach((s, i) => { const from = i ? run.path[i-1].loc : run.start; if(!from.trim()) return;
+    if(distKnown(from, s.loc)) gm += dist(from, s.loc); else sure = false; });
+  return {gm, sure, txt:sure ? `≈ ${fmt(gm)} Gm` : gm ? `${fmt(gm)}+ Gm` : 'Unknown'};
+}
 
 function renderResults(){
   const {tasks, warnings, cap} = buildTasks();
   const runs = runsFor(tasks, cap), mult = runs.length > 1;
+  RUNS = runs;
   const used = new Map();
   tasks.forEach(t => [t.pickup, t.dropoff].forEach(l => { if(l.trim()) used.set(norm(l), l.trim()); }));
   runs.forEach(run => { if(run.start.trim()) used.set(norm(run.start), run.start.trim()); });
   const unknown = [...used.values()].filter(l => !Object.keys(SYS.known).some(k => norm(k) === norm(l)));
 
-  let h = `<div class="card"><h2>Route plan</h2>`;
+  const stopsAll = runs.reduce((a, x) => a + x.path.length, 0), stopsDone = runs.reduce((a, x) => a + x.path.filter(s => isDone(x.r, s)).length, 0);
+  renderTabs(stopsAll, stopsDone);
+  let h = `<div class="card"><div class="card-h"><h2>Route plan</h2></div>`;
   if(!tasks.length){
-    h += `<p class="muted">Add a contract with a total SCU, a dropoff and at least one pickup to see your route.</p>`;
+    h += `<div class="empty"><svg viewBox="0 0 120 56" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><path d="M14 44 C40 44 36 14 60 14 S84 40 106 24" stroke-dasharray="4 5" opacity=".6"/><circle cx="14" cy="44" r="5"/><circle cx="60" cy="14" r="5"/><circle cx="106" cy="24" r="5" fill="var(--accent)"/></svg>
+      <div>Add a contract with a total SCU, a dropoff and at least one pickup to see your route.</div></div>`;
     warnings.forEach(w => h += `<div class="warn">${esc(w)}</div>`);
     renderNext([], 0);
     document.getElementById('results').innerHTML = h + `</div>`; return;
   }
   const totalScu = tasks.reduce((a,t) => a + t.scu, 0);
-  const pay = W.contracts.reduce((a,c) => a + (legsOf(c).length ? num(c.payout) * 1000 : 0), 0);
+  const pay = W.contracts.reduce((a,c) => a + (legsOf(c).length ? Math.max(0, num(c.payout)) * 1000 : 0), 0);
   if(mult){
     const trav = runs.map(travelOf);
     h += `<div class="stat">
-      <div><span>Run finishes in</span><b>≈ ${fmt(Math.max(...trav))} Gm</b></div>
-      <div><span>Both ships travel</span><b>≈ ${fmt(trav[0] + trav[1])} Gm</b></div>
+      <div><span>Run finishes in</span><b>${trav[0].gm >= trav[1].gm ? trav[0].txt : trav[1].txt}</b></div>
+      <div><span>Both ships travel</span><b>${trav.every(t => t.sure) ? '≈ ' : ''}${fmt(trav[0].gm + trav[1].gm)}${trav.every(t => t.sure) ? '' : '+'} Gm</b></div>
       <div><span>Total cargo</span><b>${fmt(totalScu)} SCU</b></div>
       <div><span>Payout</span><b class="money">${fmt(pay)}</b></div>
-      ${totalScu ? `<div><span>aUEC / SCU</span><b>${fmt(pay/totalScu)}</b></div>` : ''}
-    </div><p class="small muted">Each leg (pickup → dropoff) goes to one ship, chosen so the longer of the two routes is as short as possible. Both ships travel at the same time. Each ship's boxes use the smaller of the two max box sizes.</p>`;
+      <div><span>aUEC / SCU</span><b>${fmt(pay/totalScu)}</b></div>
+      <div><span>Stops</span><b>${stopsAll}</b></div>
+    </div>`;
   }
+  if(stopsDone) h += `<div class="prog"><span>${stopsDone} of ${stopsAll} stops done</span><div class="bar"><i style="width:${stopsDone / stopsAll * 100}%"></i></div><button class="linkbtn" data-act="untick">Start over</button></div>`;
   warnings.forEach(w => h += `<div class="warn">${esc(w)}</div>`);
   if(unknown.length && SYS.places.length){
     h += `<div class="warn"><b>Where are these?</b> Pick the planet, moon or Lagrange point for each place I don't know yet. Until you do, the route has to guess its distances.
@@ -1098,14 +1278,17 @@ function renderResults(){
   runs.forEach(run => { const R = renderRun(run, tasks, pay, mult); run.stops = R.stops; h += R.html; });
   renderNext(runs, pay);
   const notes = [...new Set(runs.map(x => GRID_LAYOUTS[x.sh.id]).filter(Boolean).map(x => x.note))];
-  if(notes.length && S.showGrid !== false) h += `<p class="small muted">${notes.map(esc).join(' ')} Boxes are split using each contract's max box size, largest first. Each 8 SCU cell is drawn as 2 × 4 one-SCU squares, so 4, 2 and 1 SCU boxes show as half-cells, quarter-cells and single squares.</p>`;
-  h += `<p class="small muted">External freight elevators: every gateway has them; other stations are from UEX Corp's station data and community reports from patches 4.4 to 4.8. Tap "Mark" on a stop if the game shows otherwise; it's remembered. SCU per pickup is an even-split estimate until you enter the boxes you actually picked up. ${SYS.distNote || `No distance data for ${esc(SYS.name)} yet, so the stop order only avoids extra stops and keeps pickups before dropoffs.`}</p></div>`;
+  let info = '';
+  if(mult) info += `<p class="small muted">Each leg (pickup → dropoff) goes to one ship, chosen so the longer of the two routes is as short as possible. Both ships travel at the same time. Each ship's boxes use the smaller of the two max box sizes. Once a ship has picked something up, that leg stays with it.</p>`;
+  if(notes.length && S.showGrid !== false) info += `<p class="small muted">${notes.map(esc).join(' ')} Boxes are split using each contract's max box size, largest first. Each 8 SCU cell is drawn as 2 × 4 one-SCU squares, so 4, 2 and 1 SCU boxes show as half-cells, quarter-cells and single squares.</p>`;
+  info += `<p class="small muted">External freight elevators: every gateway has them; other stations are from UEX Corp's station data and community reports from patches 4.4 to 4.8. If the game shows otherwise, correct it on the stop and it's remembered. SCU per pickup is an even-split estimate until you enter the boxes you actually picked up. ${SYS.distNote || `No distance data for ${esc(SYS.name)} yet, so the stop order only avoids extra stops and keeps pickups before dropoffs.`}</p>`;
+  h += det('how-route', 'info', 'About this plan', info, false) + `</div>`;
   document.getElementById('results').innerHTML = h;
 }
 
 // The stat block, colour key and stop list for one ship.
 function renderRun(run, allTasks, pay, mult){
-  const {sh, cap, path, tasks} = run, rn = run.r, dn = doneOf(rn), name = runName(run, mult);
+  const {sh, cap, path, tasks} = run, rn = run.r, name = runName(run, mult);
   const byId = {}; tasks.forEach(t => byId[t.id] = t);
   if(!path.length) return {stops:[], html:`<div class="shiprun"><div class="runh">${esc(name)}</div><p class="muted small">No cargo for this ship: the other ship carries everything.</p></div>`};
   const pl = placements(path);
@@ -1115,16 +1298,14 @@ function renderRun(run, allTasks, pay, mult){
   path.forEach(st => { if(st.delivered.length && !dropOrder.includes(norm(st.loc))) dropOrder.push(norm(st.loc)); });
   const colorOf = t => CARGO_COLORS[Math.max(0, dropOrder.indexOf(norm(t.dropoff))) % CARGO_COLORS.length];
   const snaps = L ? simulateGrid(path, byId, pl[0].offAt, L) : null;
-  const hash = JSON.stringify([run.start, path.map(st => [norm(st.loc), [...st.picked].sort(), [...st.delivered].sort()])]);
-  if(hash !== (W[RUNKEY[rn].hash] || '')){ W[RUNKEY[rn].hash] = hash; W[RUNKEY[rn].done] = {}; save(); }
-  const done = doneOf(rn);
+  const done = path.map(s => isDone(rn, s));
 
   let h = '';
   const peak = Math.max(0, ...path.map(s => s.load)), travel = travelOf(run);
   const runScu = tasks.reduce((a,t) => a + t.scu, 0);
-  h += `<div class="stat">
+  h += `<div class="stat ${mult ? 'four' : ''}">
       <div><span>Stops</span><b>${path.length}</b></div>
-      <div><span>Travel</span><b>≈ ${fmt(travel)} Gm</b></div>
+      <div><span>Travel</span><b>${travel.txt}</b></div>
       <div><span>${mult ? 'Cargo on this ship' : 'Total cargo'}</span><b>${fmt(runScu)} SCU</b></div>
       <div><span>Fullest hold</span><b>${fmt(peak)} / ${fmt(cap)}</b></div>
       ${mult ? '' : `<div><span>Payout</span><b class="money">${fmt(pay)}</b></div>${runScu ? `<div><span>aUEC / SCU</span><b>${fmt(pay/runScu)}</b></div>` : ''}`}
@@ -1132,62 +1313,82 @@ function renderRun(run, allTasks, pay, mult){
   if(L){
     const chips = [];
     path.forEach((st, i) => { if(st.delivered.length && !chips.some(c => c.k === norm(st.loc))) chips.push({k:norm(st.loc), t:byId[st.delivered[0]], i}); });
-    h += `<div class="chips"><b style="font-weight:600">${S.showGrid !== false ? 'Grid colours' : 'Colours'} = dropoff:</b>${chips.map(c => `<span><i style="background:${colorOf(c.t)}"></i>Stop ${c.i + 1} · ${esc(displayLoc(c.t.dropoff))}</span>`).join('')}</div>`;
+    h += `<div class="chips"><b style="font-weight:600">Colours = dropoff</b>${chips.map(c => `<span><i style="background:${colorOf(c.t)}"></i>Stop ${c.i + 1} · ${esc(displayLoc(c.t.dropoff))}</span>`).join('')}</div>`;
     if(gridScu(L) !== num(sh.scu))
       h += `<div class="warn">The cargo grid drawing assumes the standard ${fmt(gridScu(L))} SCU layout, but ${esc(sh.name)} is set to ${fmt(num(sh.scu))} SCU.</div>`;
   } else {
     h += `<p class="small muted">The cargo grid view is only available for the built-in ships.</p>`;
   }
-  h += `<p class="legend">Loading key: <span class="p-back">■ Back</span> = goes in first, comes off last · <span class="p-mid">■ Middle</span> · <span class="p-front">■ Front</span> = easiest to reach, comes off soonest</p>`;
+  // Hull B stops say "upper / lower panels" instead, so the key would only confuse there
+  if(!(L && L.zones)) h += `<p class="legend">Loading key: <span class="p-back">■ Back</span> = goes in first, comes off last · <span class="p-mid">■ Middle</span> · <span class="p-front">■ Front</span> = easiest to reach, comes off soonest</p>`;
 
   const stops = [];   // per stop: {sub, body, summary} so the next-stop panel can reuse them
   path.forEach((s, i) => {
-    const b = placeOf(s.loc), isDone = !!done[i];
+    const b = placeOf(s.loc), ticked = done[i];
     const hop = i === 0 && !run.start.trim() ? null : dist(i === 0 ? run.start : path[i-1].loc, s.loc);
-    const sub = `${b ? esc(b.name) : 'Location not set'}${hop === null ? ' · start here' : ` · ${hop < 2 ? 'same area' : '≈ ' + fmt(hop) + ' Gm from last stop'}`}`;
+    const from = i === 0 ? run.start : path[i-1].loc, sure = hop === null || distKnown(from, s.loc);
+    const where = b ? esc(b.name) : SYS.places.length ? 'Location not set' : esc(SYS.name), hopTxt = !sure ? 'distance unknown' : hop === 0 ? 'you are here' : hop < 2 ? 'same area' : `≈ ${fmt(hop)} Gm`;
+    const sub = `${where} · ${hop === null ? 'start here' : hopTxt + (sure && hop >= 2 ? ` from ${i ? 'last stop' : 'your start'}` : '')}`;
     const top = h; h = '';   // build this stop's body on its own
     const summary = [];
     const kind = stopKind(s.loc);
-    const kt = {ext:'🛗 External freight elevator: park beside it and tractor-beam the cargo', station:'No external freight elevator: load in the hangar',
-                ground:'⛰ Ground location: land and load beside the ship', unknown:'External freight elevator: not known'}[kind];
-    h += `<div class="extinfo ext-${kind}">${kt}${kind === 'ground' ? '' : ` <button class="linkbtn" data-act="extov" data-loc="${esc(s.loc)}" data-v="${kind === 'ext' ? 0 : 1}">${kind === 'ext' ? 'Not right? Mark as no elevator' : 'Has one? Mark it'}</button>`}</div>`;
+    const kt = {ext:'🛗 External elevator: park beside it and tractor-beam the cargo', station:'No external elevator: load in the hangar',
+                ground:'⛰ Ground location: land and load beside the ship', unknown:'External elevator: not known'}[kind];
+    h += `<div class="extinfo ext-${kind}"><span>${kt}</span>${kind === 'ground' ? '' : `<button class="linkbtn" data-act="extov" data-loc="${esc(s.loc)}" data-v="${kind === 'ext' ? 0 : 1}">${kind === 'ext' ? 'Not right?' : 'It has one'}</button>`}</div>`;
     // One unload line per contract + material, however many pickups it came from
     const unloads = new Map();
     s.delivered.forEach(id => { const t = byId[id], k = t.contract + '\u0000' + norm(t.material);
-      if(!unloads.has(k)) unloads.set(k, {contract:t.contract, material:t.material, scu:0});
-      unloads.get(k).scu += t.scu; });
+      if(!unloads.has(k)) unloads.set(k, {contract:t.contract, material:t.material, scu:0, exact:true});
+      const u = unloads.get(k); u.scu += t.scu; if(!t.got) u.exact = false; });
     unloads.forEach(u => {
-      summary.push(`<div class="ns-line"><span class="tag un" style="background:${colorOf(byId[s.delivered[0]])};color:#0b0b0b">UNLOAD</span><span><b>≈ ${fmt(u.scu)} SCU</b>${u.material ? ' ' + esc(u.material) : ''} <span class="muted">· ${esc(u.contract)}</span></span></div>`);
-      h += `<div class="act"><span class="tag un" style="background:${colorOf(byId[s.delivered[0]])};color:#0b0b0b">UNLOAD</span><div><b>≈ ${fmt(u.scu)} SCU</b>${u.material ? ' ' + esc(u.material) : ''}<div class="small muted">${esc(u.contract)}</div></div></div>`; });
+      summary.push(`<div class="ns-line"><span class="tag un" style="background:${colorOf(byId[s.delivered[0]])}">UNLOAD</span><span><b>${u.exact ? '' : '≈ '}${fmt(u.scu)} SCU</b>${u.material ? ' ' + esc(u.material) : ''} <span class="muted">· ${esc(u.contract)}</span></span></div>`);
+      h += `<div class="act"><span class="tag un" style="background:${colorOf(byId[s.delivered[0]])}">UNLOAD</span><div><b>${u.exact ? '' : '≈ '}${fmt(u.scu)} SCU</b>${u.material ? ' ' + esc(u.material) : ''}<div class="small muted">${esc(u.contract)}</div></div></div>`; });
     pl[i].order.forEach((id, k) => { const t = byId[id], p = pl[i].res[id];
-      summary.push(`<div class="ns-line"><span class="tag ld" style="background:${colorOf(t)};color:#0b0b0b">LOAD</span><span><b>${t.got ? '' : '≈ '}${fmt(t.scu)} SCU</b> ${t.material ? esc(t.material) + ' ' : ''}→ stop ${pl[i].offAt[id]+1} <span class="muted">(${esc(displayLoc(t.dropoff))})</span>${L && L.zones ? ` <span class="muted">· ${zoneOf(t) === 'upper' ? 'upper' : 'lower'} panels</span>` : ''}</span></div>`);
+      summary.push(`<div class="ns-line"><span class="tag ld" style="background:${colorOf(t)}">LOAD</span><span><b>${t.got ? '' : '≈ '}${fmt(t.scu)} SCU</b> ${t.material ? esc(t.material) + ' ' : ''}→ stop ${pl[i].offAt[id]+1} <span class="muted">(${esc(displayLoc(t.dropoff))})</span>${L && L.zones ? ` <span class="muted">· ${zoneOf(t) === 'upper' ? 'upper' : 'lower'} panels</span>` : ''}</span></div>`);
       const ptxt = {front:'Front: easy to reach, it comes off next', back:'Back: load it first, it comes off last', mid:'Middle: between the other cargo', any:'Anywhere: everything aboard comes off at the same stop'}[p];
       const cls = {front:'p-front', back:'p-back', mid:'p-mid', any:'p-any'}[p];
-      h += `<div class="act"><span class="tag ld" style="background:${colorOf(t)};color:#0b0b0b">LOAD ${pl[i].order.length>1 ? '#'+(k+1) : ''}</span><div style="flex:1"><b>${t.got ? '' : '≈ '}${fmt(t.scu)} SCU</b> ${t.material ? esc(t.material) + ' ' : ''}→ stop ${pl[i].offAt[id]+1} (${esc(displayLoc(t.dropoff))})
+      h += `<div class="act"><span class="tag ld" style="background:${colorOf(t)}">LOAD ${pl[i].order.length>1 ? '#'+(k+1) : ''}</span><div style="flex:1"><b>${t.got ? '' : '≈ '}${fmt(t.scu)} SCU</b> ${t.material ? esc(t.material) + ' ' : ''}→ stop ${pl[i].offAt[id]+1} (${esc(displayLoc(t.dropoff))})
         <div class="small muted">${esc(t.group)} · boxes: ${boxText(t.boxes)} ${t.got ? '<span class="gotok">✓ entered</span>' : '<span class="muted">(estimate)</span>'}</div>
         ${L && L.zones ? (zoneOf(t) === 'upper'
             ? `<div class="place p-front">Upper panels: both ends have an external freight elevator</div>`
             : `<div class="place p-back">Lower panels: ${stopKind(t.pickup) === 'ext' ? 'it comes off at a stop without an external elevator' : 'loaded without an external elevator'}, so keep it reachable</div>`)
           : `<div class="place ${cls}">${ptxt}</div>`}${gotEditor(t, allTasks)}</div></div>`; });
     const pct = cap ? Math.min(100, s.load/cap*100) : 0;
-    h += `<div class="small muted" style="margin-top:6px">In the hold when you leave: ≈ ${fmt(s.load)} / ${fmt(cap)} SCU</div><div class="bar"><i style="width:${pct}%"></i></div>`;
+    h += `<div class="small muted" style="margin-top:6px">${s.load ? `In the hold when you leave: ≈ ${fmt(s.load)} / ${fmt(cap)} SCU` : 'The hold is empty when you leave'}</div>${s.load ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}`;
     if(snaps && S.showGrid !== false){
       const sn = snaps[i];
-      if(sn.overflow) h += `<div class="warn">These boxes don't fit the grid as split. Try a smaller max box size for one of the contracts.</div>`;
+      if(sn.overflow) h += `<div class="warn">${fmt(sn.overflow)} SCU of boxes don't fit the grid as split. Try a smaller max box size for one of the contracts.</div>`;
       else if(sn.reshuffle) h += `<div class="warn">The new boxes don't fit around the cargo already aboard, so the hold below is rearranged. Move boxes before loading.</div>`;
-      h += `<details class="hold" ${isDone ? '' : 'open'}><summary>Cargo grid after this stop (colour = dropoff, number = box size in SCU, white outline = just loaded)</summary>${drawGrid(sn, L, colorOf, byId)}</details>`;
+      h += det(`grid:${rn}:${norm(s.loc)}${i}`, 'hold', 'Cargo grid after this stop', drawGrid(sn, L, colorOf, byId) + `<div class="small muted">Number = box size in SCU · white outline = just loaded</div>`, true);
     }
     const body = h; h = top;
     stops.push({sub, body, summary:summary.join(''), loc:s.loc});
-    h += `<div class="stop ${isDone?'done':''}" id="stop-${rn}-${i}"><div class="stop-h">
-        <div class="num">${i+1}</div>
-        <div style="flex:1"><div class="loc">${esc(displayLoc(s.loc))}</div><div class="small muted">${sub}</div></div>
-        <input type="checkbox" data-act="done" data-r="${rn}" data-i="${i}" ${isDone?'checked':''} title="Mark stop done">
-      </div><div class="stop-b">${body}</div></div>`;
+    const fk = `stop:${rn}:${norm(s.loc)}${i}`, open = isOpen(fk, !ticked);   // finished stops fold away
+    const sum = ids => fmt(ids.reduce((a, id) => a + byId[id].scu, 0));
+    h += `${i ? `<div class="hop">${hopTxt}</div>` : ''}<div class="stop ${ticked ? 'done' : ''} ${open ? '' : 'shut'}" id="stop-${rn}-${i}"><div class="stop-h">
+        <button class="fold" data-act="sfold" data-k="${esc(fk)}" aria-expanded="${open}"><span class="num">${i+1}</span>
+          <span style="flex:1;min-width:0"><span class="loc">${esc(displayLoc(s.loc))}</span><span class="small muted">${i ? where : sub}</span></span>
+          <span class="io">${s.delivered.length ? `<span>−${sum(s.delivered)} SCU</span>` : ''}${s.picked.length ? `<span>+${sum(s.picked)} SCU</span>` : ''}</span></button>
+        <input type="checkbox" class="tick" data-act="done" data-r="${rn}" data-i="${i}" ${ticked ? 'checked' : ''} title="Mark stop done" aria-label="Stop ${i+1} done">
+      </div>${open ? `<div class="stop-b">${body}</div>` : ''}</div>`;
   });
   if(!mult) return {stops, html:h};
   const left = path.filter((_, i) => !done[i]).length;
-  return {stops, html:`<details class="shiprun" open><summary class="runh">${esc(name)} <span class="muted small">· ${path.length} stops · ≈ ${fmt(travel)} Gm · ${left ? left + ' left' : 'done ✓'}</span></summary>${h}</details>`};
+  return {stops, html:`<details class="shiprun" data-k="run:${rn}" ${isOpen('run:' + rn, true) ? 'open' : ''}><summary class="runh">${esc(name)} <span class="muted small">· ${path.length} stops · ${travel.txt} · ${left ? left + ' left' : 'done ✓'}</span></summary>${h}</details>`};
+}
+
+// Bottom bar on phones: contracts or route
+function renderTabs(total, done){
+  const n = W.contracts.filter(c => c.drops.some(d => d.dropoff.trim())).length, tab = S.tab === 'route' ? 'route' : 'plan';
+  document.body.dataset.tab = tab;
+  const b = (id, name, sub) => `<button data-act="tab" data-v="${id}" class="${tab === id ? 'on' : ''}" ${tab === id ? 'aria-current="page"' : ''}>${name}<small>${sub}</small></button>`;
+  document.getElementById('tabs').innerHTML = b('plan', 'Contracts', n ? `${n} planned` : 'none yet') + b('route', 'Route', !total ? 'no stops yet' : done === total ? 'all done ✓' : `${total - done} of ${total} stops left`);
+}
+const tabScroll = {plan:0, route:0};
+function showTab(id){
+  const from = S.tab === 'route' ? 'route' : 'plan'; if(from === id) return;
+  tabScroll[from] = window.scrollY; S.tab = id; save();
+  document.body.dataset.tab = id; renderResults(); window.scrollTo(0, tabScroll[id]);
 }
 
 /* ---------- Next stop panel (pinned at the top) ---------- */
@@ -1197,15 +1398,15 @@ function renderNext(runs, pay){
   const live = (runs || []).filter(x => x.path && x.path.length);
   if(!live.length || S.showNext === false){ box.innerHTML = ''; box.hidden = true; document.body.classList.remove('has-next'); return; }
   box.hidden = false; document.body.classList.add('has-next');
-  const run = live.find(x => x.r === S.nextShip) || live[0], rn = run.r, path = run.path, stops = run.stops, dn = doneOf(rn);
+  const run = live.find(x => x.r === S.nextShip) || live[0], rn = run.r, path = run.path, stops = run.stops, dn = path.map(s => isDone(rn, s));
   const mult = live.length > 1, tag = mult ? `Ship ${'AB'[rn]} · ` : '';
-  const tabs = mult ? `<div class="ns-tabs">${live.map(x => { const left = x.path.filter((_, k) => !doneOf(x.r)[k]).length;
+  const tabs = mult ? `<div class="ns-tabs">${live.map(x => { const left = x.path.filter(s => !isDone(x.r, s)).length;
       return `<button class="small ${x.r === rn ? 'primary' : 'ghost'}" data-act="nexttab" data-r="${x.r}">${'AB'[x.r]} · ${esc(x.sh.name)} · ${left ? left + ' left' : 'done ✓'}</button>`; }).join('')}</div>` : '';
   const i = path.findIndex((_, k) => !dn[k]);
   const lastDone = (() => { for(let k = path.length - 1; k >= 0; k--) if(dn[k]) return k; return -1; })();
-  const undo = lastDone >= 0 ? `<button class="ghost small" data-act="nextundo" data-r="${rn}" data-i="${lastDone}" title="Un-tick stop ${lastDone + 1}">↶ Undo</button>` : '';
+  const undo = lastDone >= 0 ? `<button class="ghost small" data-act="nextundo" data-r="${rn}" data-i="${lastDone}" title="Un-tick stop ${lastDone + 1}" aria-label="Undo stop ${lastDone + 1}">↶<span class="ut"> Undo</span></button>` : '';
   if(i < 0){
-    const allDone = live.every(x => x.path.every((_, k) => doneOf(x.r)[k]));
+    const allDone = live.every(x => x.path.every(s => isDone(x.r, s)));
     box.innerHTML = `<div class="ns-in">${tabs}<div class="ns-h"><div class="num">✓</div>
       <div style="flex:1"><div class="ns-label">${tag}All ${path.length} stops done</div><div class="loc">${mult && !allDone ? 'This ship is finished' : 'Run complete'}${pay && allDone ? ` · ${fmt(pay)} aUEC` : ''}</div></div>${undo}</div></div>`;
     return;
@@ -1219,7 +1420,7 @@ function renderNext(runs, pay){
         <div class="loc">${esc(displayLoc(st.loc))}</div><div class="small muted">${st.sub}</div></div>
       ${undo}<button class="primary ns-done" data-act="nextdone" data-r="${rn}" data-i="${i}">✓ Done</button></div>
     ${open ? `<div class="ns-body">${st.body}</div>` : `<div class="ns-sum">${st.summary}</div>`}
-    <div class="ns-f"><button class="linkbtn" data-act="nexttoggle">${open ? '▴ Less' : '▾ Details, boxes & grid'}</button>
+    <div class="ns-f"><button class="linkbtn" data-act="nexttoggle">${open ? '▴ Less' : '▾ Boxes & cargo grid'}</button>
       <button class="linkbtn" data-act="nextgo" data-r="${rn}" data-i="${i}">Show in route list</button></div>
   </div>`;
   const nb = box.querySelector('.ns-body'); if(nb && keep) nb.scrollTop = keep;
@@ -1233,17 +1434,17 @@ function gotEditor(t, tasks){
   if(!p) return '';
   const a = `data-c="${t.cid}" data-d="${t.did}" data-p="${t.pid}"`;
   if(openGot !== t.pid)
-    return `<button class="ghost small gotbtn" data-act="gotopen" ${a}>${p.got ? 'Edit boxes picked up' : 'Enter boxes picked up'}</button>`;
+    return `<button class="ghost small gotbtn" data-act="gotopen" ${a}>${gotList(p) ? 'Edit boxes picked up' : 'Enter boxes picked up'}</button>`;
   const shipMax = fleetMaxBox();
-  const counts = p.got || {};
+  const counts = {...p.got}, some = !!gotList(p);
   if(!p.got) gotEstimate(t.pid, tasks).forEach(b => counts[b] = (counts[b] || 0) + 1);
   const total = BOX_SIZES.reduce((s, b) => s + b * (counts[b] || 0), 0);
   return `<div class="goted"><div class="small muted">How many of each box did you pick up here?${p.got ? '' : ' (starting from the estimate)'}</div>
-    <div class="gotrow">${BOX_SIZES.filter(b => b <= shipMax).map(b => `<div class="gotc"><span>${b} SCU</span>
+    <div class="gotrow">${BOX_SIZES.filter(b => b <= shipMax || counts[b]).map(b => `<div class="gotc"><span>${b} SCU</span>
       <div class="flex"><button data-act="got" data-v="-1" data-s="${b}" ${a} ${counts[b] ? '' : 'disabled'}>−</button><b>${counts[b] || 0}</b><button data-act="got" data-v="1" data-s="${b}" ${a}>+</button></div></div>`).join('')}</div>
-    <div class="flex" style="margin-top:6px"><span class="small"><b>${fmt(total)} SCU</b> in ${BOX_SIZES.reduce((s, b) => s + (counts[b] || 0), 0)} boxes</span><span class="spacer"></span>
+    <div class="flex" style="margin-top:6px"><span class="small"><b>${fmt(total)} SCU</b> in ${BOX_SIZES.reduce((s, b) => s + (counts[b] || 0), 0)} boxes${p.got && !some ? ' · add boxes, or the estimate is used' : ''}</span><span class="spacer"></span>
       ${p.got ? `<button class="ghost small" data-act="gotclear" ${a}>Back to estimate</button>` : `<button class="small" data-act="gotset" ${a}>Matches estimate</button>`}
-      <button class="small primary" data-act="gotclose">Done</button></div>
+      <button class="small primary" data-act="gotclose" ${a}>Done</button></div>
     <div class="small muted" style="margin-top:4px">The rest of this contract's SCU is re-split over its other pickups, and the cargo grid uses these boxes from here on.</div></div>`;
 }
 function gotEstimate(pid, tasks){
@@ -1252,16 +1453,31 @@ function gotEstimate(pid, tasks){
 
 /* ---------- Events ---------- */
 let rt;
-const later = () => { clearTimeout(rt); rt = setTimeout(renderResults, 250); };
+const later = () => { clearTimeout(rt); rt = setTimeout(refresh, 250); };
+// Leaving a field redraws the page. If that happened between press and release, the button being tapped
+// would be replaced and the tap lost, so while a finger or mouse button is down the redraw waits.
+let pressed = false, waiting = '';
+function refresh(form){
+  if(form === true || waiting === 'form') waiting = 'form'; else waiting = 'results';
+  if(pressed) return;
+  const f = waiting === 'form'; waiting = ''; clearTimeout(rt);
+  if(f) renderForm();
+  renderResults();
+}
+['pointerdown', 'mousedown'].forEach(t => document.addEventListener(t, () => { pressed = true; }, true));
+['pointerup', 'mouseup', 'pointercancel', 'dragend'].forEach(t => document.addEventListener(t, () => { pressed = false; if(waiting) setTimeout(() => { if(waiting) refresh(); }, 30); }, true));
+window.addEventListener('blur', () => { pressed = false; });
+// Scrolling with the pointer over a focused number field must not change the number
+document.addEventListener('wheel', () => { const a = document.activeElement; if(a && a.type === 'number') a.blur(); }, {passive:true});
 function renderHeader(){
   document.body.dataset.theme = SYS.id;
   const tc = document.getElementById('themeColor');
   if(tc) tc.content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#0f0b09';
   document.getElementById('sysbar').innerHTML = SYSTEM_ORDER.map(id =>
-    `<button data-act="system" data-v="${id}" class="${id === SYS.id ? 'on' : ''}">${esc(SYSTEMS[id].name)}</button>`).join('');
-  document.getElementById('tagline').textContent = `${SYS.name} system · ${SYS.tagline}. Contracts save on this device, separately for each system.`;
+    `<button data-act="system" data-v="${id}" class="${id === SYS.id ? 'on' : ''}" aria-pressed="${id === SYS.id}">${esc(SYSTEMS[id].name)}</button>`).join('');
+  document.getElementById('tagline').textContent = `${SYS.name} system · ${SYS.tagline}`;
 }
-const all = () => { save(); renderHeader(); renderForm(); renderResults(); };
+const all = () => { waiting = ''; tidy(); save(); renderHeader(); renderForm(); renderResults(); };
 
 function setField(d, v){
   if(d.k){ W[d.k] = v; return true; }
@@ -1291,13 +1507,17 @@ document.addEventListener('change', e => {
   else if(d.act === 'locbody'){ W.customLocs[d.loc] = el.value; save(); all(); }
   else if(d.act === 'shownext'){ S.showNext = el.checked; save(); renderResults(); }
   else if(d.act === 'showgrid'){ S.showGrid = el.checked; save(); renderResults(); }
-  else if(d.act === 'done'){ doneOf(+d.r || 0)[d.i] = el.checked; save(); renderResults(); }
-  else if(d.ship && d.f === 'name'){ renderForm(); }
+  else if(d.act === 'done'){ tick(d, el.checked); }
+  else if(d.ship){ save(); refresh(true); }   // names, capacities and box sizes show up elsewhere in the form
   else if(el.tagName === 'SELECT' && d.c && d.f){ setField(d, el.value); all(); }
 });
-document.addEventListener('focusin', e => { if(e.target.dataset?.combo){ e.target.select(); openCombo(e.target, false); } });
+const typing = e => document.body.classList.toggle('typing', e.type === 'focusin' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox');
+document.addEventListener('focusin', typing); document.addEventListener('focusout', typing);
+document.addEventListener('focusin', e => { if(e.target.dataset?.combo && !quiet){ e.target.select(); openCombo(e.target, false); } });
 document.addEventListener('focusout', e => { if(e.target.dataset?.combo){ commitCombo(e.target); closeCombo(e.target); } });
 document.addEventListener('pointerdown', e => {
+  const del = e.target.closest('.combo-del');
+  if(del && combo.el){ e.preventDefault(); delete W.customLocs[del.dataset.del]; save(); openCombo(combo.el, false); return; }
   const o = e.target.closest('.combo-opt'); if(!o || !combo.el) return;
   e.preventDefault(); chooseCombo(combo.el, combo.items[+o.dataset.i]);
 });
@@ -1315,20 +1535,32 @@ document.addEventListener('keydown', e => {
   } else if(e.key === 'Escape'){ closeCombo(el); }
 });
 
+let RUNS = [];   // the routes on screen
+function tick(d, on){
+  const s = RUNS.find(x => x.r === (+d.r || 0))?.path[d.i]; if(!s) return;
+  setDone(+d.r || 0, s, on); folds.delete(`stop:${+d.r || 0}:${norm(s.loc)}${d.i}`); save(); renderResults();
+}
 // Two-tap confirm (pop-up confirm dialogs are blocked in some viewers)
 function armed(el){
   if(el.dataset.armed) return true;
-  el.dataset.armed = '1'; const old = el.textContent; el.textContent = 'Tap again to confirm';
+  el.dataset.armed = '1'; const old = el.textContent; el.textContent = el.classList.contains('x') ? 'Remove?' : 'Tap again to confirm';
   setTimeout(() => { delete el.dataset.armed; el.textContent = old; }, 3000);
   return false;
 }
 document.addEventListener('click', e => {
+  const sum = e.target.closest('summary'), box = sum && sum.parentNode;
+  if(box && box.dataset.k) folds.set(box.dataset.k, !box.open);   // the click is about to flip it
   const el = e.target.closest('button[data-act]'); if(!el) return;
   const d = el.dataset, a = d.act;
   const c = d.c && W.contracts.find(x => x.id === d.c);
   if(a === 'system'){ setSystem(d.v); }
+  else if(a === 'tab'){ showTab(d.v); return; }
+  else if(a === 'cfold'){ if(c) c.fold = !c.fold; }
+  else if(a === 'sfold'){ folds.set(d.k, el.getAttribute('aria-expanded') !== 'true'); renderResults(); return; }
   else if(a === 'addcontract') W.contracts.push(newContract());
-  else if(a === 'delcontract'){ W.contracts = W.contracts.filter(x => x.id !== d.id); if(!W.contracts.length) W.contracts.push(newContract()); }
+  else if(a === 'delcontract'){ const x = W.contracts.find(y => y.id === d.id);
+    if(x && (num(x.scu) || x.drops.some(y => y.dropoff || y.pickups.some(p => p.pickup))) && !armed(el)) return;
+    W.contracts = W.contracts.filter(x => x.id !== d.id); if(!W.contracts.length) W.contracts.push(newContract()); }
   else if(a === 'adddrop') c?.drops.push(newDrop());
   else if(a === 'deldrop'){ if(c){ c.drops = c.drops.filter(x => x.id !== d.id); if(!c.drops.length) c.drops.push(newDrop()); } }
   else if(a === 'addpick') c?.drops.find(x => x.id === d.d)?.pickups.push(newPickup());
@@ -1337,11 +1569,13 @@ document.addEventListener('click', e => {
   else if(a === 'delship'){ S.ships = S.ships.filter(s => s.id !== d.id); if(S.shipId === d.id) S.shipId = S.ships[0].id; if(S.shipB === d.id) delete S.shipB; }
   else if(a === 'resetships'){ if(!armed(el)) return; S.ships = JSON.parse(JSON.stringify(DEFAULT_SHIPS)); S.shipId = 'raft'; delete S.shipB; }
   else if(a === 'clear'){ if(!armed(el)) return; W.contracts = [newContract()]; }
-  else if(a === 'nextdone'){ doneOf(+d.r || 0)[d.i] = true; save(); renderResults(); return; }
-  else if(a === 'nextundo'){ delete doneOf(+d.r || 0)[d.i]; save(); renderResults(); return; }
+  else if(a === 'nextdone'){ tick(d, true); return; }
+  else if(a === 'nextundo'){ tick(d, false); return; }
+  else if(a === 'untick'){ if(!armed(el)) return; W.acts = [{}, {}]; folds.clear(); }
   else if(a === 'nexttab'){ S.nextShip = +d.r; save(); renderResults(); return; }
   else if(a === 'nexttoggle'){ S.nextOpen = !S.nextOpen; save(); renderResults(); return; }
   else if(a === 'nextgo'){
+    showTab('route');
     const el2 = document.getElementById('stop-' + (d.r || 0) + '-' + d.i); if(!el2) return;
     el2.closest('details.shiprun')?.setAttribute('open', '');
     const off = (document.getElementById('nextstop')?.offsetHeight || 0) + 8;
@@ -1354,14 +1588,13 @@ document.addEventListener('click', e => {
     if(want === base) delete S.extOv[k]; else S.extOv[k] = want;
   }
   else if(a.startsWith('got')){
-    if(a === 'gotclose'){ openGot = null; renderResults(); return; }
     const p = c?.drops.find(x => x.id === d.d)?.pickups.find(x => x.id === d.p); if(!p) return;
-    if(a === 'gotopen') openGot = p.id;
+    if(a === 'gotclose'){ openGot = null; if(!gotList(p)) delete p.got; }
+    else if(a === 'gotopen') openGot = p.id;
     else if(a === 'gotclear') delete p.got;
     else {
-      if(!p.got){ const g = {}; gotEstimate(p.id).forEach(b => g[b] = (g[b] || 0) + 1); p.got = g; }   // start from the estimate
+      if(!p.got){ const g = {}; gotEstimate(p.id).forEach(b => g[b] = (g[b] || 0) + 1); p.got = g; }   // start from the estimate; it may go down to nothing while editing
       if(a === 'got') p.got[d.s] = Math.max(0, (p.got[d.s] || 0) + Number(d.v));
-      if(!gotList(p)) delete p.got;
     }
   }
   else return;
