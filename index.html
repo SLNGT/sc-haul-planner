@@ -13,12 +13,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Haul Planner">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Saira+Stencil+One&family=Exo+2:wght@300;400;500;600;700&family=Michroma&family=Jura:wght@400;500;600;700&display=swap">
 <style>
-  :root{ --good:#3fb950; --warn:#d29922; --bad:#f85149; --blue:#58a6ff; }
+  :root{ --safe-top:env(safe-area-inset-top,0px); --good:#3fb950; --warn:#d29922; --bad:#f85149; --blue:#58a6ff; }
   /* Pyro: dim flare star, rust and scorched orange */
   body,body[data-theme=pyro]{
     --bg:#0f0b09; --panel:#18110d; --panel2:#201712; --line:#3a2a1f; --text:#f1e6dc; --muted:#a8927f;
@@ -51,7 +51,9 @@
   .spacer{flex:1}
 
   /* ---------- Header ---------- */
-  header{padding:12px max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--hdr)}
+  /* iPhone notch / status bar: a solid strip keeps scrolled content from showing behind it */
+  body::before{content:'';position:fixed;top:0;left:0;right:0;height:var(--safe-top);background:var(--bg);z-index:60;pointer-events:none}
+  header{padding:calc(12px + var(--safe-top)) max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--hdr)}
   .hdr{max-width:1240px;margin:0 auto;display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
   header h1{margin:0;font-size:18px;line-height:1.25;letter-spacing:1.5px;font-weight:800}
   header h1 span{color:var(--accent)}
@@ -231,7 +233,7 @@
   .stop.flash{box-shadow:0 0 0 2px var(--accent)}
 
   /* ---------- Next stop, pinned at the top ---------- */
-  #nextstop{position:sticky;top:0;z-index:30;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.45)}
+  #nextstop{position:sticky;top:var(--safe-top);z-index:30;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.45)}
   .ns-in{max-width:1240px;margin:0 auto;padding:9px max(12px,env(safe-area-inset-right)) 4px max(12px,env(safe-area-inset-left))}
   .ns-h{display:flex;align-items:center;gap:10px}
   .ns-h .loc{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1578,7 +1580,7 @@ document.addEventListener('click', e => {
     showTab('route');
     const el2 = document.getElementById('stop-' + (d.r || 0) + '-' + d.i); if(!el2) return;
     el2.closest('details.shiprun')?.setAttribute('open', '');
-    const off = (document.getElementById('nextstop')?.offsetHeight || 0) + 8;
+    const off = (document.getElementById('nextstop')?.offsetHeight || 0) + (parseFloat(getComputedStyle(document.body, '::before').height) || 0) + 8;
     window.scrollTo(0, el2.getBoundingClientRect().top + window.scrollY - off);
     el2.classList.add('flash'); setTimeout(() => el2.classList.remove('flash'), 1400); return;
   }
