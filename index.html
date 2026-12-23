@@ -1430,6 +1430,17 @@ function renderNext(runs, pay){
 
 /* ---------- Boxes actually picked up ---------- */
 let openGot = null;   // pickup whose box editor is open
+// Counts being edited. They only reach the contract (and so the route) when the editor is finished.
+let gotDraft = {}, gotTouched = false;
+const tally = list => list.reduce((g, b) => { g[b] = (g[b] || 0) + 1; return g; }, {});
+function openEditor(p){ openGot = p.id; gotTouched = false; gotDraft = p.got ? {...p.got} : tally(gotEstimate(p.id)); }
+function applyDraft(){
+  const p = W.contracts.flatMap(c => c.drops.flatMap(d => d.pickups)).find(x => x.id === openGot);
+  if(p){ if(gotList({got:gotDraft})) p.got = gotDraft; else delete p.got; }
+  openGot = null; gotDraft = {}; gotTouched = false;
+}
+// Leaving the editor some other way (ticking the stop, opening another pickup) keeps what was changed.
+function leaveEditor(){ if(openGot && gotTouched) applyDraft(); openGot = null; }
 function gotEditor(t, tasks){
   if(t.id !== t.pid && !t.id.endsWith('_1')) return '';   // one editor per pickup, on its first trip
   const c = W.contracts.find(x => x.id === t.cid), p = c?.drops.find(x => x.id === t.did)?.pickups.find(x => x.id === t.pid);
@@ -1438,16 +1449,16 @@ function gotEditor(t, tasks){
   if(openGot !== t.pid)
     return `<button class="ghost small gotbtn" data-act="gotopen" ${a}>${gotList(p) ? 'Edit boxes picked up' : 'Enter boxes picked up'}</button>`;
   const shipMax = fleetMaxBox();
-  const counts = {...p.got}, some = !!gotList(p);
-  if(!p.got) gotEstimate(t.pid, tasks).forEach(b => counts[b] = (counts[b] || 0) + 1);
+  const counts = gotDraft, some = !!gotList({got:counts});
   const total = BOX_SIZES.reduce((s, b) => s + b * (counts[b] || 0), 0);
   return `<div class="goted"><div class="small muted">How many of each box did you pick up here?${p.got ? '' : ' (starting from the estimate)'}</div>
     <div class="gotrow">${BOX_SIZES.filter(b => b <= shipMax || counts[b]).map(b => `<div class="gotc"><span>${b} SCU</span>
       <div class="flex"><button data-act="got" data-v="-1" data-s="${b}" ${a} ${counts[b] ? '' : 'disabled'}>−</button><b>${counts[b] || 0}</b><button data-act="got" data-v="1" data-s="${b}" ${a}>+</button></div></div>`).join('')}</div>
-    <div class="flex" style="margin-top:6px"><span class="small"><b>${fmt(total)} SCU</b> in ${BOX_SIZES.reduce((s, b) => s + (counts[b] || 0), 0)} boxes${p.got && !some ? ' · add boxes, or the estimate is used' : ''}</span><span class="spacer"></span>
-      ${p.got ? `<button class="ghost small" data-act="gotclear" ${a}>Back to estimate</button>` : `<button class="small" data-act="gotset" ${a}>Matches estimate</button>`}
+    <div class="flex" style="margin-top:6px"><span class="small"><b>${fmt(total)} SCU</b> in ${BOX_SIZES.reduce((s, b) => s + (counts[b] || 0), 0)} boxes${some ? '' : ' · add boxes, or the estimate is used'}</span><span class="spacer"></span>
+      ${p.got ? `<button class="ghost small" data-act="gotclear" ${a}>Back to estimate</button>` : ''}
+      <button class="ghost small" data-act="gotcancel" ${a}>Cancel</button>
       <button class="small primary" data-act="gotclose" ${a}>Done</button></div>
-    <div class="small muted" style="margin-top:4px">The rest of this contract's SCU is re-split over its other pickups, and the cargo grid uses these boxes from here on.</div></div>`;
+    <div class="small muted" style="margin-top:4px">The route and cargo grid update when you tap Done. The rest of this contract's SCU is then re-split over its other pickups.</div></div>`;
 }
 function gotEstimate(pid, tasks){
   return (tasks || buildTasks().tasks).filter(t => t.pid === pid).flatMap(t => t.boxes);
@@ -1540,7 +1551,9 @@ document.addEventListener('keydown', e => {
 let RUNS = [];   // the routes on screen
 function tick(d, on){
   const s = RUNS.find(x => x.r === (+d.r || 0))?.path[d.i]; if(!s) return;
-  setDone(+d.r || 0, s, on); folds.delete(`stop:${+d.r || 0}:${norm(s.loc)}${d.i}`); save(); renderResults();
+  setDone(+d.r || 0, s, on); folds.delete(`stop:${+d.r || 0}:${norm(s.loc)}${d.i}`);
+  if(openGot && s.picked.some(id => id.split('_')[0] === openGot)) leaveEditor();
+  save(); renderResults(); updateHints();
 }
 // Two-tap confirm (pop-up confirm dialogs are blocked in some viewers)
 function armed(el){
@@ -1555,7 +1568,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('button[data-act]'); if(!el) return;
   const d = el.dataset, a = d.act;
   const c = d.c && W.contracts.find(x => x.id === d.c);
-  if(a === 'system'){ setSystem(d.v); }
+  if(a === 'system'){ leaveEditor(); setSystem(d.v); }
   else if(a === 'tab'){ showTab(d.v); return; }
   else if(a === 'cfold'){ if(c) c.fold = !c.fold; }
   else if(a === 'sfold'){ folds.set(d.k, el.getAttribute('aria-expanded') !== 'true'); renderResults(); return; }
@@ -1591,13 +1604,12 @@ document.addEventListener('click', e => {
   }
   else if(a.startsWith('got')){
     const p = c?.drops.find(x => x.id === d.d)?.pickups.find(x => x.id === d.p); if(!p) return;
-    if(a === 'gotclose'){ openGot = null; if(!gotList(p)) delete p.got; }
-    else if(a === 'gotopen') openGot = p.id;
-    else if(a === 'gotclear') delete p.got;
-    else {
-      if(!p.got){ const g = {}; gotEstimate(p.id).forEach(b => g[b] = (g[b] || 0) + 1); p.got = g; }   // start from the estimate; it may go down to nothing while editing
-      if(a === 'got') p.got[d.s] = Math.max(0, (p.got[d.s] || 0) + Number(d.v));
+    if(a === 'got'){   // draft only: the stop order stays put
+      gotDraft[d.s] = Math.max(0, (gotDraft[d.s] || 0) + Number(d.v)); gotTouched = true; renderResults(); return;
     }
+    if(a === 'gotopen'){ leaveEditor(); openEditor(p); }
+    else if(a === 'gotclose') applyDraft();
+    else { openGot = null; if(a === 'gotclear') delete p.got; }
   }
   else return;
   all();
